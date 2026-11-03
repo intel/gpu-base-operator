@@ -23,7 +23,8 @@
 //  2. SYSFS_ROOT environment variable
 //  3. Default: /sys
 //
-// Supported subcommands (matching real xpu-smi):
+// Supported subcommands (matching real xpu-smi), each optionally preceded by the global
+// --timeout=<seconds> option, which is accepted and ignored:
 //
 //	fake-xpu-smi config   -d <BDF> --reset               (SBR reset)
 //	fake-xpu-smi config   -d <BDF> --coldreset           (PCIe slot power cycle)
@@ -41,6 +42,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -81,6 +83,11 @@ func main() {
 }
 
 func run(args []string) int {
+	args, ok := stripGlobalOptions(args)
+	if !ok {
+		return 1
+	}
+
 	if len(args) == 0 {
 		printUsage()
 		return 1
@@ -102,6 +109,31 @@ func run(args []string) int {
 		printUsage()
 		return 1
 	}
+}
+
+// stripGlobalOptions removes the global options given before the subcommand. Only --timeout is
+// known: real xpu-smi aborts a command that runs longer than it (0 disables that), and the
+// recovery and firmware update Jobs pass --timeout=0. The mock never times out, so the value is
+// accepted and ignored. Both "--timeout=<v>" and "--timeout <v>" are accepted, with one or two
+// dashes.
+func stripGlobalOptions(args []string) ([]string, bool) {
+	for len(args) > 0 {
+		switch arg := args[0]; {
+		case arg == "--timeout" || arg == "-timeout":
+			if len(args) < 2 {
+				fmt.Fprintf(os.Stderr, "%s requires a value\n", arg)
+				return nil, false
+			}
+
+			args = args[2:]
+		case strings.HasPrefix(arg, "--timeout=") || strings.HasPrefix(arg, "-timeout="):
+			args = args[1:]
+		default:
+			return args, true
+		}
+	}
+
+	return args, true
 }
 
 // cmdConfig handles:
@@ -513,6 +545,9 @@ Usage:
   fake-xpu-smi amc      --gpuReset -d <deviceId|BDF> [-y]              AMC GPU reset
   fake-xpu-smi updatefw -d <deviceId|BDF> -t <type> -f <imageFilePath>  Firmware update (-d optional for AMC)
   fake-xpu-smi list                                                     List devices
+
+Global options, given before the subcommand:
+  --timeout=<seconds>   accepted and ignored (the mock never times out)
 
 All subcommands accept --sysfs-root <path> to override the sysfs root.
 Environment variable precedence:

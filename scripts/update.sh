@@ -57,9 +57,9 @@ update_firmware_amc() {
     local type=$1
     local filepath=$2
 
-    echo "Calling xpu-smi: xpu-smi updatefw -y -t $type -f $filepath"
+    echo "Calling xpu-smi: xpu-smi --timeout=0 updatefw -y -t $type -f $filepath"
 
-    xpu-smi updatefw -y -t "$type" -f "$filepath" || {
+    xpu-smi --timeout=0 updatefw -y -t "$type" -f "$filepath" || {
         echoerr "AMC firmware update failed"
         return 1
     }
@@ -84,9 +84,9 @@ update_firmware() {
             extras="--force"
         fi
 
-        echo "Calling xpu-smi: xpu-smi updatefw -y -d $bdf -t $type -f $filepath $extras"
+        echo "Calling xpu-smi: xpu-smi --timeout=0 updatefw -y -d $bdf -t $type -f $filepath $extras"
 
-        xpu-smi updatefw -y -d "$bdf" -t "$type" -f "$filepath" $extras || {
+        xpu-smi --timeout=0 updatefw -y -d "$bdf" -t "$type" -f "$filepath" $extras || {
             echoerr "Firmware update failed for device $bdf"
             return 1
         }

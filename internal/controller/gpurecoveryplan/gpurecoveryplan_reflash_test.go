@@ -189,7 +189,7 @@ var _ = Describe("GPURecoveryPlan Controller: reflash Jobs", func() {
 		// what is on the device, and what is on the device is exactly what has to go.
 		It("should force an unattended FDO flash", func() {
 			Expect(buildFDOFlashCommand("0000:02:00.0", "fw.bin")).To(
-				Equal("xpu-smi updatefw -d 0000:02:00.0 -t FDO -f /update/fw.bin -y --force"))
+				Equal("xpu-smi --timeout=0 updatefw -d 0000:02:00.0 -t FDO -f /update/fw.bin -y --force"))
 		})
 
 		DescribeTable("should park in missing-firmware rather than build an unusable Job",
