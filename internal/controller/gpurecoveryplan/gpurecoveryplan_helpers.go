@@ -249,11 +249,11 @@ func validDeviceBDF(bdf string) bool {
 func buildResetCommand(bdf string, rt intelv1a1.RecoveryType) string {
 	switch rt {
 	case intelv1a1.RecoveryTypeSBR:
-		return fmt.Sprintf("xpu-smi config -d %s --reset", bdf)
+		return fmt.Sprintf("xpu-smi --timeout=0 config -d %s --reset", bdf)
 	case intelv1a1.RecoveryTypeSlot:
-		return fmt.Sprintf("xpu-smi config -d %s --coldreset --force-reset-gpus", bdf)
+		return fmt.Sprintf("xpu-smi --timeout=0 config -d %s --coldreset --force-reset-gpus", bdf)
 	case intelv1a1.RecoveryTypeAMC:
-		return fmt.Sprintf("xpu-smi amc --gpureset -d %s -y", bdf)
+		return fmt.Sprintf("xpu-smi --timeout=0 amc --gpureset -d %s -y", bdf)
 	default:
 		return ""
 	}
@@ -270,7 +270,7 @@ func buildResetCommand(bdf string, rt intelv1a1.RecoveryType) string {
 // spec.firmware.file down to [a-zA-Z0-9._-] (firmwareFileNamePattern) and detection drops any device
 // whose PCI address is not a BDF (validDeviceBDF).
 func buildFDOFlashCommand(bdf, file string) string {
-	return fmt.Sprintf("xpu-smi updatefw -d %s -t FDO -f %s/%s -y --force", bdf, reflashStagingDir, file)
+	return fmt.Sprintf("xpu-smi --timeout=0 updatefw -d %s -t FDO -f %s/%s -y --force", bdf, reflashStagingDir, file)
 }
 
 // firmwareImagePath returns path to the firmware file inside the firmware image.

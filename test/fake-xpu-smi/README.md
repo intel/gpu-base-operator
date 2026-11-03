@@ -30,6 +30,12 @@ fake-xpu-smi updatefw -d <deviceId|BDF> -t <type> -f <imageFilePath>  Firmware u
 fake-xpu-smi list                                                     List devices
 ```
 
+The global `--timeout=<seconds>` option (also `--timeout <seconds>`) may precede any
+subcommand, as in `xpu-smi --timeout=0 config -d <BDF> --reset`, which is how the
+recovery Jobs and `scripts/update.sh` call it. Real xpu-smi aborts commands that run
+longer than the timeout (`0` disables it); the mock never times out, so it accepts the
+option and ignores its value.
+
 ## Firmware update behavior
 
 `updatefw` with any type other than `FDO` is a `GPUFirmwareUpdate` flash and
