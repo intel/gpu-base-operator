@@ -147,7 +147,9 @@ func (v *DefaultContentImageVerifier) VerifyImage(ctx context.Context, req Image
 
 	go func() {
 		if exportErr := crane.Export(img, pw); exportErr != nil {
-			pw.CloseWithError(exportErr)
+			if err := pw.CloseWithError(exportErr); err != nil {
+				klog.Warningf("failed to close pipe writer with error: %v", err)
+			}
 		} else {
 			if closeErr := pw.Close(); closeErr != nil {
 				klog.Warningf("failed to close pipe writer after image export: %v", closeErr)
