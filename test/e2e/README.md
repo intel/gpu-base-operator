@@ -133,3 +133,18 @@ The KubeVirt spec (`--ginkgo.label-filter kubevirt`) needs `/dev/kvm` on the nod
 to GitHub and quay.io. It installs KubeVirt `v1.8.3` with the `GPUsWithDRA` feature gate
 (`E2E_KUBEVIRT_VERSION` overrides the version), starts a CirrOS VMI with the GPU, checks QEMU got it
 through vfio, and uninstalls KubeVirt.
+
+### Testing a differently named operator image
+
+Set `E2E_OPERATOR_IMAGE` to test an operator image with a non-default name:
+
+```
+E2E_OPERATOR_IMAGE=registry.local/my-operator:pr-123 make test-e2e
+```
+
+The image is loaded into Kind from the local docker image store if it is found there,
+otherwise (and always for `@sha256:` digest references) it is pulled inside the Kind node.
+Both the kustomize (`config/default`) and the Helm deployments then use it. Without the
+variable, the deployments use the image referenced in `config/manager` and the operator chart.
+
+For nodes with older `i915` KMD (xe tests are excluded):

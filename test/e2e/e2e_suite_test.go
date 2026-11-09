@@ -17,6 +17,7 @@ limitations under the License.
 package e2e
 
 import (
+	"os"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -35,10 +36,27 @@ var (
 	// isCertManagerAlreadyInstalled will be set true when CertManager CRDs be found on the cluster
 	isCertManagerAlreadyInstalled = false
 
+	// operatorImageOverride is the operator image given with E2E_OPERATOR_IMAGE, e.g.
+	// E2E_OPERATOR_IMAGE=registry.local/my-operator:test. When set, the image is loaded
+	// into Kind and both the kustomize (config/default) and Helm deployments use it
+	// instead of the image they reference by default.
+	operatorImageOverride = os.Getenv(operatorImageEnv)
+
 	// projectImage is the name of the image which will be build and loaded
 	// with the code source changes to be tested.
-	projectImage = "ghcr.io/intel/intel-gpu-base-operator:devel"
+	projectImage = defaultProjectImage
 )
+
+const (
+	operatorImageEnv    = "E2E_OPERATOR_IMAGE"
+	defaultProjectImage = "ghcr.io/intel/intel-gpu-base-operator:devel"
+)
+
+func init() {
+	if operatorImageOverride != "" {
+		projectImage = operatorImageOverride
+	}
+}
 
 // TestE2E runs the end-to-end (e2e) test suite for the project. These tests execute in an isolated,
 // temporary environment to validate project changes with the purposed to be used in CI jobs.
@@ -55,8 +73,8 @@ var _ = BeforeSuite(func() {
 	err := utils.CheckInstalledToolsOnHost()
 	ExpectWithOffset(1, err).NotTo(HaveOccurred(), "Not all required tools are installed")
 
-	By("loading the manager(Operator) image on Kind")
-	err = utils.LoadImageToKindClusterWithName(projectImage)
+	By("loading the manager(Operator) image " + projectImage + " on Kind")
+	err = utils.LoadOperatorImageToKindCluster(projectImage)
 	ExpectWithOffset(1, err).NotTo(HaveOccurred(), "Failed to load the manager(Operator) image into Kind")
 
 	By("loading collateral images on Kind")

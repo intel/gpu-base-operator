@@ -264,6 +264,32 @@ func LoadImageToKindClusterWithName(name string) error {
 	return err
 }
 
+// PullImageInKindNode pulls the image with containerd inside the Kind node.
+func PullImageInKindNode(node, image string) error {
+	dockerOptions := []string{"exec", node, "ctr", "-n", "k8s.io", "images", "pull",
+		"--hosts-dir", "/etc/containerd/certs.d", image}
+	cmd := exec.Command("docker", dockerOptions...)
+	_, err := Run(cmd)
+
+	return err
+}
+
+// LoadOperatorImageToKindCluster makes the operator image available in the Kind cluster.
+// An image found in the local docker image store (e.g. one built with 'make docker-build')
+// is loaded with 'kind load'. Digest references and images missing locally are pulled
+// inside the Kind node instead, as 'kind load docker-image' stores digest references
+// under a different name and Pods would then fail to find them.
+func LoadOperatorImageToKindCluster(image string) error {
+	if !strings.Contains(image, "@") {
+		cmd := exec.Command("docker", "image", "inspect", image)
+		if _, err := Run(cmd); err == nil {
+			return LoadImageToKindClusterWithName(image)
+		}
+	}
+
+	return PullImageInKindNode(lookupClusterName()+"-control-plane", image)
+}
+
 func LoadCollateralImagesToKindCluster() error {
 	cluster := lookupClusterName()
 	node := cluster + "-control-plane"
@@ -276,10 +302,7 @@ func LoadCollateralImagesToKindCluster() error {
 		// 'kind load docker-image <image>' stores the image under a different name and Pods will fail to
 		// run later in the tests.
 		if strings.Contains(image, "@") {
-			dockerOptions := []string{"exec", node, "ctr", "-n", "k8s.io", "images", "pull",
-				"--hosts-dir", "/etc/containerd/certs.d", image}
-			cmd := exec.Command("docker", dockerOptions...)
-			if _, err := Run(cmd); err != nil {
+			if err := PullImageInKindNode(node, image); err != nil {
 				return err
 			}
 		} else {

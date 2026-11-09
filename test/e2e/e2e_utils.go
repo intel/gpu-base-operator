@@ -582,3 +582,71 @@ func getControllerPodIP(ns string) string {
 
 	return strings.TrimSpace(outarr[0])
 }
+
+// operatorKustomizeDir returns the kustomize directory to deploy the operator from, and a
+// cleanup function. Without an E2E_OPERATOR_IMAGE override it is config/default as is.
+// With one, it is a temporary overlay on top of config/default that only replaces the
+// image of the manager container.
+func operatorKustomizeDir() (string, func(), error) {
+	const baseDir = "config/default"
+
+	if operatorImageOverride == "" {
+		return baseDir, func() {}, nil
+	}
+
+	projectDir, err := utils.GetProjectDir()
+	if err != nil {
+		return "", nil, err
+	}
+
+	tmpDir, err := os.MkdirTemp("", "operator-image-overlay*")
+	if err != nil {
+		return "", nil, err
+	}
+	cleanup := func() { _ = os.RemoveAll(tmpDir) }
+
+	// kustomize refuses absolute paths to bases, so refer to config/default relatively.
+	relBase, err := filepath.Rel(tmpDir, filepath.Join(projectDir, baseDir))
+	if err != nil {
+		cleanup()
+		return "", nil, err
+	}
+
+	kustomization := fmt.Sprintf(`apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+- %s
+patches:
+- target:
+    kind: Deployment
+    labelSelector: control-plane=controller-manager
+  patch: |-
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: controller-manager
+    spec:
+      template:
+        spec:
+          containers:
+          - name: manager
+            image: %q
+`, relBase, operatorImageOverride)
+
+	if err := os.WriteFile(filepath.Join(tmpDir, "kustomization.yaml"), []byte(kustomization), 0o600); err != nil {
+		cleanup()
+		return "", nil, err
+	}
+
+	return tmpDir, cleanup, nil
+}
+
+// operatorHelmImageArgs returns the helm arguments for using the E2E_OPERATOR_IMAGE
+// override, if one is given.
+func operatorHelmImageArgs() []string {
+	if operatorImageOverride == "" {
+		return nil
+	}
+
+	return []string{"--set", "operator.image.repository=" + operatorImageOverride}
+}
