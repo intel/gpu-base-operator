@@ -67,7 +67,7 @@ func waitForPrometheusToBeReady(g Gomega) {
 }
 
 func waitForDevicePluginNodeResources(g Gomega) {
-	waitForNodeResources("gpu.intel.com/", g)
+	waitForNodeResources(g, "gpu.intel.com/xe", "gpu.intel.com/i915")
 }
 
 func waitForPrometheusServiceMonitors(g Gomega) {
@@ -349,6 +349,9 @@ var _ = Describe("Kubectl apply", Label("kubectl", "clusterpolicy"), Ordered, fu
 
 			By("validating that the device plugin daemonset is running as expected")
 			Eventually(waitForDevicePluginPodsToBecomeRunning).Should(Succeed())
+
+			By("validate that the GPU resources are registered on the node")
+			Eventually(waitForDevicePluginNodeResources).Should(Succeed())
 
 			By("validating that no xpumanager daemonset exists")
 			found, err := isXpumDsAvailable()
