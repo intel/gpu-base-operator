@@ -206,16 +206,31 @@ func isDsAvailable(label, ns string) (bool, error) {
 	return len(dsNames) > 0, nil
 }
 
-func waitForNodeResources(resource string, g Gomega) {
-	cmd := exec.Command("kubectl", "get",
-		"nodes",
-		"-o", "go-template={{ range .items }}"+
-			"{{ .status.allocatable }}"+
-			"{{ \"\\n\" }}{{ end }}",
-	)
+// waitForNodeResources checks that at least one node has a non-zero amount of any of the
+// given extended resources allocatable. A mere presence is not enough: kubelet keeps a
+// resource in the node status with a zero amount after its device plugin went away, or when
+// the plugin has no devices to offer (e.g. no GPU kernel driver is loaded).
+func waitForNodeResources(g Gomega, resources ...string) {
+	cmd := exec.Command("kubectl", "get", "nodes", "-o", "json")
 	output, err := utils.Run(cmd)
 	g.Expect(err).NotTo(HaveOccurred())
-	g.Expect(output).To(ContainSubstring(resource), "Expected resource "+resource+" not found on any node")
+
+	var nodes v1.NodeList
+	g.Expect(json.Unmarshal([]byte(output), &nodes)).To(Succeed(), "Failed to parse node list")
+
+	nonZero := false
+	amounts := map[string]string{}
+	for _, node := range nodes.Items {
+		for _, res := range resources {
+			if q, ok := node.Status.Allocatable[v1.ResourceName(res)]; ok {
+				amounts[node.Name+": "+res] = q.String()
+				nonZero = nonZero || q.Value() > 0
+			}
+		}
+	}
+
+	g.Expect(nonZero).To(BeTrue(),
+		"Expected a non-zero amount of any of %v allocatable on some node, found: %v", resources, amounts)
 }
 
 func waitServiceMonitorToAppear(name, ns string, g Gomega) {
