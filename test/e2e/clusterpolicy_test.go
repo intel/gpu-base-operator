@@ -113,6 +113,83 @@ func waitForNFRsToClear(g Gomega) {
 	g.Expect(output).To(BeEmpty(), "NodeFeatureRules are still present in the cluster")
 }
 
+// xpumdComponentLogLevel is the log level the DP/DRA are run with in the xpumd tests.
+// Their xpumd client logs the socket connection at V(5) (and DP the per-device health at V(4)).
+const xpumdComponentLogLevel = 5
+
+const xpumdSocketPath = "/run/xpumd/intel_xpu_info.sock"
+
+var (
+	// Logged by the device plugin's xpumd client once the WatchDeviceHealth stream is open.
+	dpXpumdConnectedRe = regexp.MustCompile(`xpumd-client: successfully connected at ` + regexp.QuoteMeta(xpumdSocketPath))
+	// Logged only when xpumd has supplied health data for the card's PCI address.
+	dpXpumdHealthRe = regexp.MustCompile(`xpumd health for [0-9a-fA-F:.]+: Healthy=(true|false)`)
+	// Logged by the DRA driver's xpumd client once the WatchDeviceHealth stream is open.
+	draXpumdConnectedRe = regexp.MustCompile(`xpumd-client: successfully connected to xpumd at ` + regexp.QuoteMeta(xpumdSocketPath))
+)
+
+// waitForPodLogsToMatch checks that the logs of every (non-terminating) pod with the label
+// match all the given regular expressions.
+func waitForPodLogsToMatch(label, ns string, g Gomega, res ...*regexp.Regexp) {
+	cmd := exec.Command("kubectl", "get",
+		"pods", "-l", label,
+		"-o", "go-template={{ range .items }}"+
+			"{{ if not .metadata.deletionTimestamp }}"+
+			"{{ .metadata.name }}"+
+			"{{ \"\\n\" }}{{ end }}{{ end }}",
+		"-n", ns,
+	)
+
+	podOutput, err := utils.Run(cmd)
+	g.Expect(err).NotTo(HaveOccurred(), "Failed to retrieve pods for label "+label)
+	podNames := utils.GetNonEmptyLines(podOutput)
+	g.Expect(podNames).NotTo(BeEmpty(), "expected >=1 pods for label "+label)
+
+	for _, podName := range podNames {
+		cmd = exec.Command("kubectl", "logs", podName, "-n", ns)
+		logs, err := utils.Run(cmd)
+		g.Expect(err).NotTo(HaveOccurred(), "Failed to get logs of pod "+podName)
+
+		for _, re := range res {
+			g.Expect(re.MatchString(logs)).To(BeTrue(), "pod %s logs do not match %q", podName, re.String())
+		}
+	}
+}
+
+// waitForDevicePluginXpumdHealth verifies that the device plugin is connected to the xpumd
+// socket and that it receives health data for its GPUs from xpumd.
+func waitForDevicePluginXpumdHealth(g Gomega) {
+	waitForPodLogsToMatch("app=intel-gpu-plugin", namespace, g, dpXpumdConnectedRe, dpXpumdHealthRe)
+}
+
+// waitForDRAXpumdHealth verifies that the DRA driver is connected to the xpumd socket and
+// that the xpumd health data ends up in the published ResourceSlices.
+func waitForDRAXpumdHealth(g Gomega) {
+	waitForPodLogsToMatch("app=intel-gpu-resource-driver-kubelet-plugin", namespace, g, draXpumdConnectedRe)
+
+	// The DRA driver publishes the devices with "health: Unknown" until xpumd has
+	// supplied health info for them. The DRA pod is unprivileged, so device memory
+	// also comes from xpumd, which triggers re-publishing the ResourceSlice.
+	cmd := exec.Command("kubectl", "get", "resourceslices",
+		"-o", `jsonpath={range .items[?(@.spec.driver=="gpu.intel.com")]}{range .spec.devices[*]}{.name}={.attributes.health.string}{"\n"}{end}{end}`)
+	output, err := utils.Run(cmd)
+	g.Expect(err).NotTo(HaveOccurred())
+
+	devices := utils.GetNonEmptyLines(output)
+	g.Expect(devices).NotTo(BeEmpty(), "no gpu.intel.com devices found in ResourceSlices")
+
+	// At least one device should have health info from xpumd
+	healthFound := false
+	for _, dev := range devices {
+		_, health, _ := strings.Cut(dev, "=")
+		if health == "Healthy" || health == "Unhealthy" {
+			healthFound = true
+		}
+	}
+
+	g.Expect(healthFound).To(BeTrue(), "no devices have health info from xpumd")
+}
+
 func isXpumDsAvailable() (bool, error) {
 	return isDsAvailable("app=intel-xpumanager", namespace)
 }
@@ -290,6 +367,7 @@ var _ = Describe("Kubectl apply", Label("kubectl", "clusterpolicy"), Ordered, fu
 
 			cp.Spec.UseNFDLabeling = false
 			cp.Spec.XpuManagerSpec.MonitoringResource = "monitoring"
+			cp.Spec.DevicePluginSpec.LogLevel = xpumdComponentLogLevel
 
 			err = applyClusterPolicyToCluster(&cp, filepath.Join(tmpDir, "clusterpolicy.yaml"))
 			Expect(err).NotTo(HaveOccurred(), "Failed to apply ClusterPolicy")
@@ -302,6 +380,9 @@ var _ = Describe("Kubectl apply", Label("kubectl", "clusterpolicy"), Ordered, fu
 
 			By("validating that the xpumd pods are running as expected")
 			Eventually(waitForXpumPodsToBecomeRunning).Should(Succeed())
+
+			By("validating that the device plugin receives health data from xpumd")
+			Eventually(waitForDevicePluginXpumdHealth, 3*time.Minute).Should(Succeed())
 
 			By("launching test pod requesting xe resource")
 			podDeployment := "config/test/dp-xe"
@@ -397,6 +478,7 @@ var _ = Describe("Kubectl apply", Label("kubectl", "clusterpolicy"), Ordered, fu
 
 			cp.Spec.UseNFDLabeling = false
 			cp.Spec.ResourceMonitoring = true
+			cp.Spec.DynamicResourceAllocationSpec.LogLevel = xpumdComponentLogLevel
 
 			err = applyClusterPolicyToCluster(&cp, filepath.Join(tmpDir, "clusterpolicy.yaml"))
 			Expect(err).NotTo(HaveOccurred(), "Failed to apply ClusterPolicy")
@@ -409,6 +491,9 @@ var _ = Describe("Kubectl apply", Label("kubectl", "clusterpolicy"), Ordered, fu
 
 			By("validating that xpumanager pod is running as expected")
 			Eventually(waitForXpumPodsToBecomeRunning, 3*time.Minute).Should(Succeed())
+
+			By("validating that the DRA driver receives health data from xpumd")
+			Eventually(waitForDRAXpumdHealth, 3*time.Minute).Should(Succeed())
 		})
 
 		It("deploy GPU DRA with XPUM and NFD", Label("xpum", "nfd"), func() {
@@ -426,6 +511,7 @@ var _ = Describe("Kubectl apply", Label("kubectl", "clusterpolicy"), Ordered, fu
 
 			cp.Spec.UseNFDLabeling = true
 			cp.Spec.ResourceMonitoring = true
+			cp.Spec.DynamicResourceAllocationSpec.LogLevel = xpumdComponentLogLevel
 
 			err = applyClusterPolicyToCluster(&cp, filepath.Join(tmpDir, "clusterpolicy.yaml"))
 			Expect(err).NotTo(HaveOccurred(), "Failed to apply ClusterPolicy")
@@ -438,6 +524,9 @@ var _ = Describe("Kubectl apply", Label("kubectl", "clusterpolicy"), Ordered, fu
 
 			By("validating that xpumanager pod is running as expected")
 			Eventually(waitForXpumPodsToBecomeRunning, 3*time.Minute).Should(Succeed())
+
+			By("validating that the DRA driver receives health data from xpumd")
+			Eventually(waitForDRAXpumdHealth, 3*time.Minute).Should(Succeed())
 		})
 
 		It("deploy GPU DRA with XPUM, NFD and Health", Label("xpum", "nfd", "health"), func() {
@@ -455,6 +544,7 @@ var _ = Describe("Kubectl apply", Label("kubectl", "clusterpolicy"), Ordered, fu
 
 			cp.Spec.UseNFDLabeling = true
 			cp.Spec.ResourceMonitoring = true
+			cp.Spec.DynamicResourceAllocationSpec.LogLevel = xpumdComponentLogLevel
 			cp.Spec.HealthinessSpec.CheckIntervalSeconds = 10
 			cp.Spec.HealthinessSpec.CoreTemperatureThreshold = 99
 			cp.Spec.HealthinessSpec.MemoryTemperatureThreshold = 99
@@ -470,6 +560,9 @@ var _ = Describe("Kubectl apply", Label("kubectl", "clusterpolicy"), Ordered, fu
 
 			By("validating that xpumanager pod is running as expected")
 			Eventually(waitForXpumPodsToBecomeRunning, 3*time.Minute).Should(Succeed())
+
+			By("validating that the DRA driver receives health data from xpumd")
+			Eventually(waitForDRAXpumdHealth, 3*time.Minute).Should(Succeed())
 		})
 	})
 
@@ -792,7 +885,7 @@ var _ = Describe("Helm", Ordered, Label("helm", "clusterpolicy"), func() {
 
 			By("install policy helm chart")
 			cmd = exec.Command("helm", "install", "-n", namespace, helmPolicyName, helmPolicyChartPath,
-				"--wait", "--set", "resourceRegistration=dra")
+				"--wait", "--set", "resourceRegistration=dra", "--set", fmt.Sprintf("dra.logLevel=%d", xpumdComponentLogLevel))
 			_, err = utils.Run(cmd)
 			Expect(err).NotTo(HaveOccurred(), "Failed to deploy operator policy helm chart")
 
@@ -804,6 +897,9 @@ var _ = Describe("Helm", Ordered, Label("helm", "clusterpolicy"), func() {
 
 			By("validating that the xpumanager is running as expected")
 			Eventually(waitForXpumPodsToBecomeRunning, 3*time.Minute).Should(Succeed())
+
+			By("validating that the DRA driver receives health data from xpumd")
+			Eventually(waitForDRAXpumdHealth, 3*time.Minute).Should(Succeed())
 
 			By("launching test pod requesting DRA resource claim")
 			podDeployment := "config/test/dra"
@@ -934,12 +1030,16 @@ var _ = Describe("Helm", Ordered, Label("helm", "clusterpolicy"), func() {
 
 			By("install policy helm chart")
 			cmd = exec.Command("helm", "install", "-n", namespace, helmPolicyName, helmPolicyChartPath,
-				"--wait", "--set", "resourceRegistration=dp", "--set", "useNFDLabeling=false", "--set", "xpu.monitoringResource=monitoring")
+				"--wait", "--set", "resourceRegistration=dp", "--set", "useNFDLabeling=false", "--set", "xpu.monitoringResource=monitoring",
+				"--set", fmt.Sprintf("dp.logLevel=%d", xpumdComponentLogLevel))
 			_, err = utils.Run(cmd)
 			Expect(err).NotTo(HaveOccurred(), "Failed to deploy operator policy helm chart")
 
 			By("validating that the xpumanager is running as expected")
 			Eventually(waitForXpumPodsToBecomeRunning, 3*time.Minute).Should(Succeed())
+
+			By("validating that the device plugin receives health data from xpumd")
+			Eventually(waitForDevicePluginXpumdHealth, 3*time.Minute).Should(Succeed())
 
 			By("launching test pod requesting device plugin resources")
 			podDeployment := "config/test/dp-xe"
