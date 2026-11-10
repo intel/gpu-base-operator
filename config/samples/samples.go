@@ -31,18 +31,19 @@ var draPolicy []byte
 //go:embed base/clusterpolicy.yaml
 var basePolicy []byte
 
-func ListCollateralImages() map[string]struct{} {
-	dpcp := getClusterPolicy(devicepluginPolicy)
-	dracp := getClusterPolicy(draPolicy)
-	basecp := getClusterPolicy(basePolicy)
+// DevicePluginImage returns the GPU Device Plugin image of the Device Plugin sample policy.
+func DevicePluginImage() string {
+	return getClusterPolicy(devicepluginPolicy).Spec.DevicePluginSpec.PluginImage
+}
 
-	images := make(map[string]struct{})
+// DRAImage returns the GPU DRA driver image of the DRA sample policy.
+func DRAImage() string {
+	return getClusterPolicy(draPolicy).Spec.DynamicResourceAllocationSpec.Image
+}
 
-	images[dpcp.Spec.DevicePluginSpec.PluginImage] = struct{}{}
-	images[dracp.Spec.DynamicResourceAllocationSpec.Image] = struct{}{}
-	images[basecp.Spec.XpuManagerSpec.Image] = struct{}{}
-
-	return images
+// XpuManagerImage returns the XPU-Manager image of the base sample policy.
+func XpuManagerImage() string {
+	return getClusterPolicy(basePolicy).Spec.XpuManagerSpec.Image
 }
 
 // generic cp getter

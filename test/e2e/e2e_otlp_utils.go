@@ -274,7 +274,7 @@ func createCrashlogWriterPod(namespace, nodeName, crashlogDir string) (string, e
 				{
 					Command:         []string{"sleep", "infinity"},
 					Name:            "writer",
-					Image:           "busybox:1.37",
+					Image:           busyboxImage,
 					ImagePullPolicy: "IfNotPresent",
 					VolumeMounts: []corev1.VolumeMount{
 						{

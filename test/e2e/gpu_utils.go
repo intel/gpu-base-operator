@@ -46,7 +46,6 @@ const (
 	// Built by 'make docker-build-e2e'.
 	fwUpdaterMockImage = "ghcr.io/intel/gpu-fwupdater-mock:devel"
 
-	registryImage     = "registry:2"
 	registryNamespace = "fwupdate-e2e-registry"
 	// registryNodePort is where the registry is reached from the host (to push), from the node's
 	// containerd (to pull) and from the operator (to verify), all through the node's IP. That IP is
@@ -60,16 +59,14 @@ type gpuDevice struct {
 	bdf   string
 }
 
-// deployOperatorWithRegistry loads the mock updater and registry images on Kind and deploys the
-// operator.
+// deployOperatorWithRegistry loads the mock updater image on Kind, makes the registry image
+// available as E2E_PREPULL selects and deploys the operator.
 func deployOperatorWithRegistry() {
-	By("loading the mock updater and registry images on Kind")
+	By("loading the mock updater image on Kind")
 	Expect(utils.LoadImageToKindClusterWithName(fwUpdaterMockImage)).To(Succeed(),
 		"Failed to load the mock updater image; build it with 'make docker-build-e2e'")
 
-	_, err := utils.Run(exec.Command("docker", "pull", registryImage))
-	Expect(err).NotTo(HaveOccurred())
-	Expect(utils.LoadImageToKindClusterWithName(registryImage)).To(Succeed())
+	ensureImages(registryImage)
 
 	deployOperator()
 }
