@@ -657,17 +657,12 @@ func kubevirtImages(version string) []string {
 	return images
 }
 
-// pullKubeVirtImages loads the KubeVirt images on Kind, so that installing KubeVirt and starting the
-// VM only wait for KubeVirt itself.
+// pullKubeVirtImages makes the KubeVirt images available in Kind as E2E_PREPULL selects, so that
+// installing KubeVirt and starting the VM only wait for KubeVirt itself.
 func pullKubeVirtImages(version string) {
 	GinkgoHelper()
 
-	for _, image := range kubevirtImages(version) {
-		By("loading image " + image + " to kind cluster")
-		_, err := utils.Run(exec.Command("docker", "pull", image))
-		Expect(err).NotTo(HaveOccurred())
-		Expect(utils.LoadImageToKindClusterWithName(image)).To(Succeed())
-	}
+	ensureImages(kubevirtImages(version)...)
 }
 
 func installKubeVirt(version string) {

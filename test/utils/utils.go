@@ -22,12 +22,12 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"time"
 
+	"github.com/distribution/reference"
 	. "github.com/onsi/ginkgo/v2" // nolint:revive,staticcheck
-
-	samples "github.com/intel/gpu-base-operator/config/samples"
 )
 
 const (
@@ -280,45 +280,177 @@ func PullImageInKindNode(node, image string) error {
 // inside the Kind node instead, as 'kind load docker-image' stores digest references
 // under a different name and Pods would then fail to find them.
 func LoadOperatorImageToKindCluster(image string) error {
-	if !strings.Contains(image, "@") {
-		cmd := exec.Command("docker", "image", "inspect", image)
-		if _, err := Run(cmd); err == nil {
-			return LoadImageToKindClusterWithName(image)
-		}
+	if !strings.Contains(image, "@") && imageInHostDocker(image) {
+		return LoadImageToKindClusterWithName(image)
 	}
 
 	return PullImageInKindNode(lookupClusterName()+"-control-plane", image)
 }
 
-func LoadCollateralImagesToKindCluster() error {
+// PrepullMode selects how EnsureImages makes images available in the Kind cluster.
+type PrepullMode string
+
+const (
+	// PrepullNone doesn't pre-pull anything; the kubelet pulls images when Pods start.
+	PrepullNone PrepullMode = "none"
+	// PrepullHost pulls images with the host's docker, unless the host already has them, and
+	// loads them into the Kind nodes. Digest references are pulled inside the nodes.
+	PrepullHost PrepullMode = "host"
+	// PrepullKind pulls every image with containerd inside the Kind nodes.
+	PrepullKind PrepullMode = "kind"
+)
+
+// ParsePrepullMode parses a PrepullMode, an empty value meaning PrepullHost.
+func ParsePrepullMode(value string) (PrepullMode, error) {
+	switch mode := PrepullMode(strings.ToLower(strings.TrimSpace(value))); mode {
+	case "":
+		return PrepullHost, nil
+	case PrepullNone, PrepullHost, PrepullKind:
+		return mode, nil
+	default:
+		return "", fmt.Errorf("unknown pre-pull mode %q, expected one of %q, %q or %q",
+			value, PrepullNone, PrepullHost, PrepullKind)
+	}
+}
+
+// ensuredImages records the images EnsureImages has already made available, so that
+// asking for the same image again from another spec costs nothing.
+var ensuredImages = map[string]struct{}{}
+
+// EnsureImages makes the images available in every node of the Kind cluster as selected by
+// mode, handling only the ones a node doesn't already have. Images imported beforehand, e.g.
+// with 'scripts/e2e-airgap-images.sh load-kind', are left as they are. PrepullNone does nothing.
+func EnsureImages(mode PrepullMode, images ...string) error {
+	if mode == PrepullNone {
+		return nil
+	}
+
 	cluster := lookupClusterName()
-	node := cluster + "-control-plane"
 
-	// Cache collateral images to kind cluster to avoid pulling them during the test.
-	for image := range samples.ListCollateralImages() {
-		By("loading image " + image + " to kind cluster")
+	output, err := Run(exec.Command("kind", "get", "nodes", "--name", cluster))
+	if err != nil {
+		return err
+	}
 
-		// If the image reference includes a digest (@), it needs to be pulled from inside the Kind node.
-		// 'kind load docker-image <image>' stores the image under a different name and Pods will fail to
-		// run later in the tests.
-		if strings.Contains(image, "@") {
-			if err := PullImageInKindNode(node, image); err != nil {
-				return err
-			}
-		} else {
-			dockerOptions := []string{"pull", image}
-			cmd := exec.Command("docker", dockerOptions...)
-			if _, err := Run(cmd); err != nil {
-				return err
-			}
+	nodes := GetNonEmptyLines(output)
+	if len(nodes) == 0 {
+		return fmt.Errorf("no nodes found in Kind cluster %q", cluster)
+	}
 
-			if err := LoadImageToKindClusterWithName(image); err != nil {
-				return err
-			}
+	for _, image := range images {
+		if _, ok := ensuredImages[image]; ok {
+			continue
+		}
+
+		if err := ensureImage(mode, nodes, image); err != nil {
+			return err
+		}
+
+		ensuredImages[image] = struct{}{}
+	}
+
+	return nil
+}
+
+func ensureImage(mode PrepullMode, nodes []string, image string) error {
+	var missing []string
+
+	for _, node := range nodes {
+		if !imageInKindNode(node, image) {
+			missing = append(missing, node)
+		}
+	}
+
+	if len(missing) == 0 {
+		_, _ = fmt.Fprintf(GinkgoWriter, "image %s already present in Kind\n", image)
+		return nil
+	}
+
+	// If the image reference includes a digest (@), it needs to be pulled from inside the Kind node.
+	// 'kind load docker-image <image>' stores the image under a different name and Pods will fail to
+	// run later in the tests.
+	if mode == PrepullKind || strings.Contains(image, "@") {
+		By("pulling image " + image + " inside kind nodes")
+
+		return pullImageInKindNodes(missing, image)
+	}
+
+	By("pulling image " + image + " with host docker and loading it to kind")
+
+	// Use the host's copy of the image when there is one, and pull it only when it's missing.
+	if imageInHostDocker(image) {
+		_, _ = fmt.Fprintf(GinkgoWriter, "image %s found in host docker, not pulling\n", image)
+	} else if _, err := Run(exec.Command("docker", "pull", image)); err != nil {
+		return err
+	}
+
+	return loadHostImageToKindNodes(missing, image)
+}
+
+// pullImageInKindNodes pulls the image with containerd in the given Kind nodes. ctr, unlike
+// the kubelet, doesn't normalize references, so short names like "ubuntu:24.04" are expanded
+// to "docker.io/library/ubuntu:24.04" first.
+func pullImageInKindNodes(nodes []string, image string) error {
+	named, err := reference.ParseNormalizedNamed(image)
+	if err != nil {
+		return fmt.Errorf("parsing image reference %q: %w", image, err)
+	}
+
+	fullRef := reference.TagNameOnly(named).String()
+
+	for _, node := range nodes {
+		if err := PullImageInKindNode(node, fullRef); err != nil {
+			return err
 		}
 	}
 
 	return nil
+}
+
+// loadHostImageToKindNodes copies an image from the host's docker image store to the Kind nodes.
+//
+// 'kind load docker-image' imports with 'ctr images import --all-platforms'. With docker's
+// containerd image store, 'docker save' exports the image's whole multi-platform index while
+// the host only has its own platform's content, and the import fails with
+// 'ctr: content digest ... not found'. In that case only the host platform is saved and imported.
+func loadHostImageToKindNodes(nodes []string, image string) error {
+	kindErr := LoadImageToKindClusterWithName(image)
+	if kindErr == nil {
+		return nil
+	}
+
+	platform := "linux/" + runtime.GOARCH
+
+	_, _ = fmt.Fprintf(GinkgoWriter, "kind load of %s failed, importing only %s: %v\n", image, platform, kindErr)
+
+	for _, node := range nodes {
+		cmd := exec.Command("bash", "-o", "pipefail", "-c",
+			`docker save --platform "$1" "$2" | `+
+				`docker exec -i "$3" ctr -n k8s.io images import --digests --snapshotter=overlayfs -`,
+			"_", platform, image, node)
+		if _, err := Run(cmd); err != nil {
+			return fmt.Errorf("%w; platform-specific import also failed: %w", kindErr, err)
+		}
+	}
+
+	return nil
+}
+
+// imageInHostDocker reports whether the host's docker image store has the image.
+func imageInHostDocker(image string) bool {
+	_, err := Run(exec.Command("docker", "image", "inspect", image))
+
+	return err == nil
+}
+
+// imageInKindNode reports whether the container runtime of the Kind node has the image. The
+// lookup goes through CRI like the kubelet's, so short names such as "ubuntu:24.04" are
+// normalized the same way as in Pod specs.
+func imageInKindNode(node, image string) bool {
+	cmd := exec.Command("docker", "exec", node, "crictl", "inspecti", "-q", image)
+	_, err := Run(cmd)
+
+	return err == nil
 }
 
 // Setup kubeconfig for kind cluster

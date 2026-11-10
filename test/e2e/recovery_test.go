@@ -35,6 +35,7 @@ import (
 	. "github.com/onsi/gomega"
 
 	api "github.com/intel/gpu-base-operator/api/v1alpha1"
+	samples "github.com/intel/gpu-base-operator/config/samples"
 	"github.com/intel/gpu-base-operator/internal/controller/common"
 	"github.com/intel/gpu-base-operator/test/utils"
 )
@@ -165,6 +166,8 @@ var _ = Describe("GPU recovery", Ordered, Label("recovery"), func() {
 			Skip("the DRADeviceTaints feature gate is off, so the DRA driver cannot taint a GPU that needs recovery; " +
 				"create the cluster with test/e2e/kind-config.yaml ('make setup-test-e2e')")
 		}
+
+		ensureImages(samples.DRAImage(), samples.XpuManagerImage(), workloadImage)
 
 		deployOperatorWithRegistry()
 
