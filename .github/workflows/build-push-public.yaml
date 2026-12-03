@@ -1,9 +1,6 @@
 name: Build and Push (public)
+# Tagged releases are built by release.yaml.
 on:
-  push:
-    tags:
-      - 'v*'
-
   workflow_dispatch:
 
 permissions: {}

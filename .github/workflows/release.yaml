@@ -1,0 +1,96 @@
+name: Release
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions: {}
+
+# Repository variables:
+#   REGISTRY, PROJECT  where images and charts go, e.g. ghcr.io + intel (public) or
+#                      an internal registry + project name.
+#   RUNNER             runner label, e.g. ubuntu-24.04 (public) or self-hosted (internal).
+#                      Images built on self-hosted runners are not signed.
+#   RELEASE_BRANCHES   extended regex of the branches a tag may be on. The release is made
+#                      from whichever matching branch contains the tagged commit.
+#                      Default: ^(main|.+_main|release-.+)$
+env:
+  RELEASE_BRANCHES: ${{ vars.RELEASE_BRANCHES || '^(main|.+_main|release-.+)$' }}
+
+jobs:
+  version:
+    name: Resolve version
+    runs-on: ${{ vars.RUNNER || 'self-hosted' }}
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      branch: ${{ steps.version.outputs.branch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+        with:
+          fetch-depth: 0
+      - name: Check the tag and derive the version
+        id: version
+        env:
+          GIT_TAG: ${{ github.ref_name }}
+        run: |
+          VERSION=${GIT_TAG#v}
+          # Semver, as Helm requires for the chart version.
+          semver='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$'
+          if ! [[ "$VERSION" =~ $semver ]]; then
+            echo "::error::tag $GIT_TAG is not v<semver>, e.g. v0.5.0 or v0.5.0-internal-1"
+            exit 1
+          fi
+          # Release branches that contain the tagged commit. A commit can be on several,
+          # e.g. both main and a release branch cut from it; they are all reported.
+          branches=$(git for-each-ref --contains "$GITHUB_SHA" --format='%(refname:lstrip=3)' refs/remotes/origin |
+            grep -v '^HEAD$' | grep -E "$RELEASE_BRANCHES" | paste -sd, - | sed 's/,/, /g' || true)
+          if [ -z "$branches" ]; then
+            echo "::error::tag $GIT_TAG ($GITHUB_SHA) is not on a release branch matching $RELEASE_BRANCHES"
+            exit 1
+          fi
+          echo "Releasing $VERSION from: $branches"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "branch=$branches" >> "$GITHUB_OUTPUT"
+
+  build-push:
+    name: Build and push image
+    needs: version
+    permissions:
+      pull-requests: read
+      contents: read
+      packages: write
+      id-token: write # for cosign to get an OIDC token from Actions
+    uses: "./.github/workflows/build-push-common.yaml"
+    with:
+      runner: ${{ vars.RUNNER || 'self-hosted' }}
+      tag: ${{ needs.version.outputs.version }}
+    secrets: inherit
+
+  helm-publish:
+    name: Publish Helm charts
+    needs: [version, build-push]
+    permissions:
+      packages: write
+      contents: read
+    uses: "./.github/workflows/helm-publish.yaml"
+    with:
+      runner: ${{ vars.RUNNER || 'self-hosted' }}
+      version: ${{ needs.version.outputs.version }}
+    secrets: inherit
+
+  release:
+    name: Create GitHub release
+    needs: [version, build-push, helm-publish]
+    permissions:
+      contents: write
+    uses: "./.github/workflows/github-release.yaml"
+    with:
+      runner: ${{ vars.RUNNER || 'self-hosted' }}
+      tag: ${{ github.ref_name }}
+      version: ${{ needs.version.outputs.version }}
+      branch: ${{ needs.version.outputs.branch }}
+      digest: ${{ needs.build-push.outputs.digest }}
+      signed: ${{ needs.build-push.outputs.signed }}
+    secrets: inherit

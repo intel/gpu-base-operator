@@ -50,16 +50,21 @@ OPERATOR_SDK_VERSION ?= v1.41.1
 # NOTE: This is a source of truth for some of the workflows. Don't change the format!
 TAG ?= devel
 
+# IMAGE_REGISTRY is the registry and namespace the images are built for and pushed to.
+# CI sets it to ${REGISTRY}/${PROJECT} from the repository variables (internal vs. public).
+IMAGE_REGISTRY ?= ghcr.io/intel
+
 # Image URL to use all building/pushing image targets
-IMG ?= ghcr.io/intel/intel-gpu-base-operator:$(TAG)
-# Must match image name in config/manager/manager.yaml.
+IMG ?= $(IMAGE_REGISTRY)/intel-gpu-base-operator:$(TAG)
+# The image name kustomize matches in config/manager/kustomization.yaml. It is a fixed
+# placeholder, independent of IMAGE_REGISTRY: kustomize rewrites it to IMG.
 OPERATOR_IMAGE_NAME ?= ghcr.io/intel/intel-gpu-base-operator
 
-FWFILES_IMG ?= ghcr.io/intel/gpu-firmware-update-files:$(TAG)
-FWUPDATER_IMG ?= ghcr.io/intel/gpu-fwupdater:$(TAG)
-FWUPDATER_MOCK_IMG ?= ghcr.io/intel/gpu-fwupdater-mock:$(TAG)
-FWFILES_E2E_IMG ?= ghcr.io/intel/gpu-firmware-update-files-e2e:$(TAG)
-GPU_HANG_IMG ?= ghcr.io/intel/gpu-hang-e2e:$(TAG)
+FWFILES_IMG ?= $(IMAGE_REGISTRY)/gpu-firmware-update-files:$(TAG)
+FWUPDATER_IMG ?= $(IMAGE_REGISTRY)/gpu-fwupdater:$(TAG)
+FWUPDATER_MOCK_IMG ?= $(IMAGE_REGISTRY)/gpu-fwupdater-mock:$(TAG)
+FWFILES_E2E_IMG ?= $(IMAGE_REGISTRY)/gpu-firmware-update-files-e2e:$(TAG)
+GPU_HANG_IMG ?= $(IMAGE_REGISTRY)/gpu-hang-e2e:$(TAG)
 
 # Get the currently used golang install path (in GOPATH/bin, unless GOBIN is set)
 ifeq (,$(shell go env GOBIN))
@@ -232,7 +237,7 @@ else
 BASE_IMAGE ?= gcr.io/distroless/static:nonroot
 endif
 
-DOCKER_BUILD_ARGS = --build-arg PKGNAME=${PKG} --build-arg GITINFO=${GIT_INFO} --build-arg=BUILDDATE=${BUILD_DATE} --build-arg BASE_IMAGE=${BASE_IMAGE}
+DOCKER_BUILD_ARGS = --build-arg PKGNAME=${PKG} --build-arg GITINFO=${GIT_INFO} --build-arg=BUILDDATE=${BUILD_DATE} --build-arg BASE_IMAGE=${BASE_IMAGE} --build-arg VERSION=${TAG}
 
 # If you wish to build the manager image targeting other platforms you can use the --platform flag.
 # (i.e. docker build --platform linux/arm64). However, you must enable docker buildKit for it.

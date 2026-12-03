@@ -1,0 +1,116 @@
+name: Create GitHub release
+on:
+  workflow_call:
+    inputs:
+      runner:
+        required: true
+        type: string
+      tag:
+        description: Git tag to release, e.g. v0.5.0-internal-1.
+        required: true
+        type: string
+      version:
+        description: Release version, the tag without the leading 'v'.
+        required: true
+        type: string
+      branch:
+        description: Branch(es) the tag is on, for the release notes.
+        required: true
+        type: string
+      digest:
+        description: The sha256 digest of the pushed operator image.
+        required: true
+        type: string
+      signed:
+        description: Whether the operator image was signed ("true" or "false").
+        required: false
+        type: string
+        default: "false"
+
+permissions: {}
+
+jobs:
+  release:
+    name: Create GitHub release
+    runs-on: ${{ inputs.runner }}
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ inputs.version }}
+      GIT_TAG: ${{ inputs.tag }}
+      GIT_BRANCH: ${{ inputs.branch }}
+      IMAGE_DIGEST: ${{ inputs.digest }}
+      SIGNED: ${{ inputs.signed }}
+      INTERNAL: ${{ inputs.runner == 'self-hosted' }}
+      IMAGE_REPO: ${{ vars.REGISTRY }}/${{ vars.PROJECT }}/intel-gpu-base-operator
+      CHART_REPO: ${{ vars.REGISTRY }}/${{ vars.PROJECT }}
+      RELEASE_URL: ${{ github.server_url }}/${{ github.repository }}/releases
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+        with:
+          ref: ${{ inputs.tag }}
+          fetch-depth: 0 # --generate-notes needs the previous tag
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v5
+        with:
+          go-version-file: go.mod
+          check-latest: true
+          cache: false
+      - name: Build assets
+        run: |
+          mkdir -p dist/assets
+          make kustomize
+          bin/kustomize build config/crd > dist/assets/crds.yaml
+          if [ "$INTERNAL" = true ]; then
+            CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o dist/assets/kubectl-gpurecovery-linux-amd64 ./cmd/kubectl-gpurecovery
+          fi
+          (cd dist/assets && sha256sum * > SHA256SUMS)
+      - name: Render release notes
+        run: |
+          export GIT_SHA=$(git rev-parse HEAD)
+          export COMPONENT_IMAGES="$(scripts/list-component-images.sh)"
+          vars='$VERSION $GIT_TAG $GIT_SHA $GIT_BRANCH $IMAGE_REPO $IMAGE_DIGEST $CHART_REPO $RELEASE_URL $GITHUB_REPOSITORY $COMPONENT_IMAGES $SIGNATURE_SECTION $PLUGIN_ASSET_ROW'
+          export SIGNATURE_SECTION=""
+          export PLUGIN_ASSET_ROW=""
+          if [ "$INTERNAL" = true ]; then
+            # Leading newline: the placeholder sits at the end of the crds.yaml row.
+            PLUGIN_ASSET_ROW=$'\n''| `kubectl-gpurecovery-linux-amd64` | kubectl recovery plugin |'
+          fi
+          if [ "$SIGNED" = true ]; then
+            SIGNATURE_SECTION="$(envsubst "$vars" < .github/release-template-signature.md)"
+          fi
+          envsubst "$vars" < .github/release-template.md > dist/notes.md
+          cat dist/notes.md >> "$GITHUB_STEP_SUMMARY"
+      # GitHub-hosted runners ship gh; the self-hosted ones don't, so fetch a pinned release.
+      - name: Install gh
+        env:
+          GH_CLI_VERSION: "2.106.0"
+        run: |
+          if command -v gh >/dev/null; then
+            echo "Using preinstalled $(gh --version | head -1)"
+            exit 0
+          fi
+          case "$RUNNER_ARCH" in
+            X64) arch=amd64 ;;
+            ARM64) arch=arm64 ;;
+            *) echo "::error::unsupported runner architecture $RUNNER_ARCH"; exit 1 ;;
+          esac
+          pkg="gh_${GH_CLI_VERSION}_linux_${arch}.tar.gz"
+          base="https://github.com/cli/cli/releases/download/v${GH_CLI_VERSION}"
+          dir="$RUNNER_TEMP/gh"
+          mkdir -p "$dir"
+          curl -fsSL -o "$dir/$pkg" "$base/$pkg"
+          curl -fsSL -o "$dir/checksums.txt" "$base/gh_${GH_CLI_VERSION}_checksums.txt"
+          (cd "$dir" && grep " $pkg\$" checksums.txt | sha256sum -c -)
+          tar -xzf "$dir/$pkg" -C "$dir" --strip-components=2 "gh_${GH_CLI_VERSION}_linux_${arch}/bin/gh"
+          echo "$dir" >> "$GITHUB_PATH"
+          "$dir/gh" --version
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prerelease=""
+          [[ "$VERSION" == *-rc* ]] && prerelease="--prerelease"
+          gh release create "$GIT_TAG" \
+            dist/assets/* \
+            --title "$GIT_TAG" --notes-file dist/notes.md --generate-notes \
+            --verify-tag $prerelease
