@@ -26,6 +26,25 @@ make kind
 ### Collateral images
 
 Test run automatically pre-pulls the images used in the run to prevent timeouts during the test execution.
+Images are pre-pulled per spec, based on its labels, and only when a Kind node doesn't have them yet.
+`E2E_PREPULL` selects how:
+
+| `E2E_PREPULL`    | Behaviour |
+|------------------|-----------|
+| `host` (default) | Pull with the host's docker, unless the host already has the image, and load it into Kind. Digest (`@sha256:`) references are pulled inside the Kind nodes. |
+| `kind`           | Pull every image with containerd inside the Kind nodes. Useful when the host's docker has trouble reaching registries but Kind's containerd doesn't. |
+| `none`           | Don't pre-pull; the kubelet pulls images as Pods start, which counts against the test timeouts. |
+
+```sh
+E2E_PREPULL=kind make test-e2e
+```
+
+The firmware update (`fwupdate`), recovery (`recovery`) and KubeVirt (`kubevirt`) specs skip
+without the environment variables naming their GPUs, so they pre-pull their images (in-cluster
+registry, DRA driver, XPU-Manager, workload, KubeVirt) after those checks rather than by label.
+The images built with `make docker-build-e2e` (mock firmware updater, gpu-hang) only exist in the
+host's docker and are always loaded from there, whatever `E2E_PREPULL` is.
+
 ```
   STEP: loading the manager(Operator) image on Kind @ 12/03/25 10:33:33.238
   STEP: loading collateral images on Kind @ 12/03/25 10:33:33.349
@@ -133,3 +152,18 @@ The KubeVirt spec (`--ginkgo.label-filter kubevirt`) needs `/dev/kvm` on the nod
 to GitHub and quay.io. It installs KubeVirt `v1.8.3` with the `GPUsWithDRA` feature gate
 (`E2E_KUBEVIRT_VERSION` overrides the version), starts a CirrOS VMI with the GPU, checks QEMU got it
 through vfio, and uninstalls KubeVirt.
+
+### Testing a differently named operator image
+
+Set `E2E_OPERATOR_IMAGE` to test an operator image with a non-default name:
+
+```
+E2E_OPERATOR_IMAGE=registry.local/my-operator:pr-123 make test-e2e
+```
+
+The image is loaded into Kind from the local docker image store if it is found there,
+otherwise (and always for `@sha256:` digest references) it is pulled inside the Kind node.
+Both the kustomize (`config/default`) and the Helm deployments then use it. Without the
+variable, the deployments use the image referenced in `config/manager` and the operator chart.
+
+For nodes with older `i915` KMD (xe tests are excluded):

@@ -36,6 +36,7 @@ import (
 	. "github.com/onsi/gomega"
 
 	api "github.com/intel/gpu-base-operator/api/v1alpha1"
+	samples "github.com/intel/gpu-base-operator/config/samples"
 	"github.com/intel/gpu-base-operator/internal/controller/common"
 	"github.com/intel/gpu-base-operator/test/utils"
 )
@@ -158,6 +159,9 @@ var _ = Describe("Firmware update", Ordered, Label("fwupdate"), func() {
 	)
 
 	BeforeAll(func() {
+		// The device plugin variant gets its images from its deviceplugin label.
+		ensureImages(samples.DRAImage(), workloadImage)
+
 		deployOperatorWithRegistry()
 
 		By("deploying GPU DRA")

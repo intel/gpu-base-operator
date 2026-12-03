@@ -25,6 +25,8 @@ import (
 	"strings"
 	"time"
 
+	"slices"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
@@ -223,9 +225,13 @@ var controllerPodName string
 
 var _ = Describe("Kubectl apply", Label("kubectl", "clusterpolicy"), Ordered, func() {
 	BeforeAll(func() {
-		By("deploying the operator as a whole")
-		cmd := exec.Command("kubectl", "apply", "-k", "config/default/")
-		_, err := utils.Run(cmd)
+		By("deploying the operator as a whole with image " + projectImage)
+		deployDir, cleanup, err := operatorKustomizeDir()
+		Expect(err).NotTo(HaveOccurred(), "Failed to prepare operator kustomization")
+		defer cleanup()
+
+		cmd := exec.Command("kubectl", "apply", "-k", deployDir)
+		_, err = utils.Run(cmd)
 		Expect(err).NotTo(HaveOccurred(), "Failed to create operator deployment")
 
 		By("waiting for the operator's controller-manager pod to be available")
@@ -831,7 +837,9 @@ func runTestNMAPPodAndVerifyPorts(allowedPorts map[string]bool) {
 
 var _ = Describe("Helm", Ordered, Label("helm", "clusterpolicy"), func() {
 	Context("install", func() {
-		operatorInstallArgsBase := []string{"install", "--create-namespace", "-n", namespace, helmOperatorName, helmOperatorChartPath, "--wait"}
+		operatorInstallArgsBase := slices.Clip(append(
+			[]string{"install", "--create-namespace", "-n", namespace, helmOperatorName, helmOperatorChartPath, "--wait"},
+			operatorHelmImageArgs()...))
 
 		BeforeAll(func() {
 			By("update helm dependencies")
