@@ -5,6 +5,18 @@ on:
       runner:
         required: true
         type: string
+      tag:
+        description: Image tag. Empty means the TAG in the Makefile (devel on main).
+        required: false
+        type: string
+        default: ""
+    outputs:
+      digest:
+        description: The sha256 digest of the pushed operator image.
+        value: ${{ jobs.push.outputs.digest }}
+      signed:
+        description: Whether the image was signed with cosign.
+        value: ${{ jobs.push.outputs.signed }}
 
 permissions: {}
 
@@ -21,6 +33,9 @@ jobs:
       packages: write
       id-token: write # for cosign to get an OIDC token from Actions
     runs-on: ${{ inputs.runner }}
+    outputs:
+      digest: ${{ steps.digest.outputs.digest }}
+      signed: ${{ steps.sign.outcome == 'success' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
         with:
@@ -32,35 +47,42 @@ jobs:
           cache: false
       - name: Generate tag
         id: gentag
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
-          TAG=$(sed -n 's/^TAG ?= \(.*\)/\1/p' Makefile)
+          TAG=${INPUT_TAG:-$(sed -n 's/^TAG ?= \(.*\)/\1/p' Makefile)}
           echo "TAG=$TAG" >> $GITHUB_OUTPUT
       - name: Build operator image
-        run: IMG=${REGISTRY}/${PROJECT}/intel-gpu-base-operator:${{ steps.gentag.outputs.TAG }} make operator-build
-      - name: Log in to GitHub Container Registry
-        if: inputs.runner != 'self-hosted'
+        run: make operator-build IMAGE_REGISTRY=${REGISTRY}/${PROJECT} TAG=${{ steps.gentag.outputs.TAG }}
+      # REGISTRY_USER/REGISTRY_PASSWORD secrets are set in the internal repo; without them,
+      # log in to ghcr.io with the workflow token.
+      - name: Log in to the container registry
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Push to GitHub Container Registry
+          # REGISTRY_ are used internally, defaults in public.
+          username: ${{ secrets.REGISTRY_USER || github.actor }}
+          password: ${{ secrets.REGISTRY_PASSWORD || secrets.GITHUB_TOKEN }}
+      - name: Push to container registry
         run: |
           docker push ${REGISTRY}/${PROJECT}/intel-gpu-base-operator:${{ steps.gentag.outputs.TAG }}
       - name: Get image digest
-        if: ${{ steps.gentag.outputs.TAG != 'devel' }}
         id: digest
         run: |
-          echo "image_sha=$(docker inspect --format='{{index .RepoDigests 0}}' ${REGISTRY}/${PROJECT}/intel-gpu-base-operator:${{ steps.gentag.outputs.TAG }})" >> $GITHUB_OUTPUT
+          image_sha=$(docker inspect --format='{{index .RepoDigests 0}}' ${REGISTRY}/${PROJECT}/intel-gpu-base-operator:${{ steps.gentag.outputs.TAG }})
+          echo "image_sha=${image_sha}" >> $GITHUB_OUTPUT
+          echo "digest=${image_sha#*@}" >> $GITHUB_OUTPUT
+      # Images built on self-hosted runners are internal and are not signed.
       - name: Install cosign
-        if: ${{ steps.gentag.outputs.TAG != 'devel' }}
+        if: ${{ steps.gentag.outputs.TAG != 'devel' && inputs.runner != 'self-hosted' }}
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab #v4.1.4
         with:
           # Pinned: the legacy-format sign below relies on --new-bundle-format,
           # which is deprecated in cosign v3.1+ and goes away in v4.
           cosign-release: 'v3.0.6'
       - name: Keyless image sign
-        if: ${{ steps.gentag.outputs.TAG != 'devel' }}
+        id: sign
+        if: ${{ steps.gentag.outputs.TAG != 'devel' && inputs.runner != 'self-hosted' }}
         run: |
           cosign sign --yes --oidc-provider=github-actions ${{ steps.digest.outputs.image_sha }}
           # Also sign in the legacy format: sigstore policy-controller cannot verify
