@@ -16,6 +16,7 @@ spec:
       automountServiceAccountToken: false
       containers:
       - args:
+        - -prefix=/host
         - -health-management
         env:
         - name: NODE_NAME
@@ -47,12 +48,10 @@ spec:
           seccompProfile:
             type: RuntimeDefault
         volumeMounts:
-        - mountPath: /dev/dri
+        - mountPath: /host/dev
           name: devfs
           readOnly: true
-        - mountPath: /sys/class/drm
-          name: sysfsdrm
-          readOnly: true
+          recursiveReadOnly: IfPossible
         - mountPath: /var/lib/kubelet/device-plugins
           name: kubeletsockets
         - mountPath: /var/run/cdi
@@ -61,11 +60,9 @@ spec:
         kubernetes.io/arch: amd64
       volumes:
       - hostPath:
-          path: /dev/dri
+          path: /dev
+          type: Directory
         name: devfs
-      - hostPath:
-          path: /sys/class/drm
-        name: sysfsdrm
       - hostPath:
           path: /var/lib/kubelet/device-plugins
         name: kubeletsockets
