@@ -73,6 +73,9 @@ const (
 	xpumdHealthPortName  = "health"
 	xpumdHealthPort      = 13133
 
+	// Needed for the RAS error events, which xpumd reads via DRM netlink.
+	netAdminCapability = core.Capability("NET_ADMIN")
+
 	// draAdminAccessLabel must be "true" on a namespace for the API server to accept
 	// ResourceClaims and ResourceClaimTemplates in it that request admin access.
 	draAdminAccessLabel = "resource.kubernetes.io/admin-access"
@@ -215,6 +218,35 @@ func setXpumdVolume(ds *apps.DaemonSet, name string, source *core.VolumeSource, 
 				MountPath: path,
 				ReadOnly:  readOnly,
 			})
+		}
+	}
+}
+
+// processXpumdCapabilities adds NET_ADMIN, which the RAS error events need,
+// when the info logs are collected.
+func processXpumdCapabilities(ds *apps.DaemonSet, spec *v1alpha.ClusterPolicy) {
+	if !spec.Spec.XpuManagerSpec.InfoLogs {
+		return
+	}
+
+	for c := range ds.Spec.Template.Spec.Containers {
+		cont := &ds.Spec.Template.Spec.Containers[c]
+
+		if cont.Name != xpumdContainerName {
+			continue
+		}
+
+		if cont.SecurityContext == nil {
+			cont.SecurityContext = &core.SecurityContext{}
+		}
+
+		if cont.SecurityContext.Capabilities == nil {
+			cont.SecurityContext.Capabilities = &core.Capabilities{}
+		}
+
+		caps := cont.SecurityContext.Capabilities
+		if !slices.Contains(caps.Add, netAdminCapability) {
+			caps.Add = append(caps.Add, netAdminCapability)
 		}
 	}
 }
@@ -749,6 +781,7 @@ func (r *XpuManagerReconciler) updateDaemonSetObject(ds *apps.DaemonSet, spec *v
 
 	processContainerResources(ds, spec, draClaim)
 	processXpumdConfigMapMount(ds, cfg.cmName)
+	processXpumdCapabilities(ds, spec)
 	processXpumdReadinessProbe(ds, cfg.healthCheck)
 	processXpumdLogMounts(ds, spec)
 	processXpumdOTLP(ds, spec)

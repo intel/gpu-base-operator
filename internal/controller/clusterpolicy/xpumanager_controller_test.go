@@ -352,12 +352,34 @@ var _ = Describe("XPU manager daemonset", func() {
 		})
 	})
 
-	Context("xpumd health probe", func() {
+	Context("xpumd security context and health probe", func() {
 		controller := &XpuManagerReconciler{}
 
 		xpumd := func(ds *apps.DaemonSet) core.Container {
 			return ds.Spec.Template.Spec.Containers[0]
 		}
+
+		It("runs xpumd AppArmor unconfined", func() {
+			ds := deployments.XpuManagerDaemonset()
+			controller.updateDaemonSetObject(ds, &v1alpha.ClusterPolicy{}, "", xpumdConfig{})
+
+			Expect(xpumd(ds).SecurityContext.AppArmorProfile).To(Equal(&core.AppArmorProfile{Type: core.AppArmorProfileTypeUnconfined}))
+		})
+
+		It("adds NET_ADMIN only while info logs are collected", func() {
+			cp := &v1alpha.ClusterPolicy{Spec: v1alpha.ClusterPolicySpec{
+				XpuManagerSpec: v1alpha.XpuManagerSpec{InfoLogs: true},
+			}}
+			ds := deployments.XpuManagerDaemonset()
+
+			controller.updateDaemonSetObject(ds, cp, "", xpumdConfig{})
+			controller.updateDaemonSetObject(ds, cp, "", xpumdConfig{})
+			Expect(xpumd(ds).SecurityContext.Capabilities.Add).To(ConsistOf(core.Capability("SYS_ADMIN"), netAdminCapability))
+
+			cp.Spec.XpuManagerSpec.InfoLogs = false
+			controller.updateDaemonSetObject(ds, cp, "", xpumdConfig{})
+			Expect(xpumd(ds).SecurityContext.Capabilities.Add).To(ConsistOf(core.Capability("SYS_ADMIN")))
+		})
 
 		It("sets the readiness probe only when the config serves the health check", func() {
 			cp := &v1alpha.ClusterPolicy{}

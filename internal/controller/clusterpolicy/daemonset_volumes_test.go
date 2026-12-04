@@ -68,6 +68,7 @@ var _ = Describe("DaemonSet volumes across operator upgrades", func() {
 			XpuManagerSpec: v1alpha.XpuManagerSpec{
 				Image:    "intel/xpumanager:test",
 				CrashLog: true,
+				InfoLogs: true,
 			},
 		},
 	}
@@ -130,6 +131,6 @@ var _ = Describe("DaemonSet volumes across operator upgrades", func() {
 			func(ds *apps.DaemonSet) {
 				xpum.updateDaemonSetObject(ds, cp, "", xpumdConfig{cmName: "otel-config", hash: "hash", healthCheck: true})
 			},
-			deployments.XpuManagerDaemonset(), []string{crashlogVolume}),
+			deployments.XpuManagerDaemonset(), []string{crashlogVolume, tracefsVolume}),
 	)
 })

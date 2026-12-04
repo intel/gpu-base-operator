@@ -58,7 +58,8 @@ func buildXpuManagerSCC(name string) *unstructured.Unstructured {
 		"allowHostPID":             false,
 		"allowHostPorts":           false,
 		"allowPrivilegeEscalation": false,
-		"allowedCapabilities":      []interface{}{"SYS_ADMIN"},
+		// NET_ADMIN is only added to the pod when the info logs are collected.
+		"allowedCapabilities":      []interface{}{"SYS_ADMIN", "NET_ADMIN"},
 		"defaultAddCapabilities":   nil,
 		"fsGroup":                  map[string]interface{}{"type": "RunAsAny"},
 		"readOnlyRootFilesystem":   false,
