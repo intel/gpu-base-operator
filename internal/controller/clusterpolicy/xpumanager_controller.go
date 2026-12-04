@@ -659,6 +659,11 @@ func (r *XpuManagerReconciler) updateDaemonSetObject(ds *apps.DaemonSet, spec *v
 		otelConfigHashKey: otelConfigHash,
 	}
 
+	// Volumes and mounts always come from the embedded manifest, so that
+	// manifest changes reach DaemonSets created by older operator versions.
+	// The process* helpers below add the optional ones on top.
+	resetVolumes(&ds.Spec.Template.Spec, &deployments.XpuManagerDaemonset().Spec.Template.Spec)
+
 	processContainerResources(ds, spec, draClaim)
 	processXpumdConfigMapMount(ds, otelConfigMapName)
 	processXpumdLogMounts(ds, spec)
