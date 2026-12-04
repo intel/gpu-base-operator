@@ -234,6 +234,23 @@ type XpuManagerSpec struct {
 	// are managed; the override has to configure the exporter itself.
 	// +optional
 	OTLP *OTLPSpec `json:"otlp,omitempty"`
+
+	// SecurityContext tunes the privileges of the XPU Manager container.
+	// +optional
+	SecurityContext *XpuManagerSecurityContext `json:"securityContext,omitempty"`
+}
+
+// XpuManagerSecurityContext tunes the privileges of the XPU Manager container.
+type XpuManagerSecurityContext struct {
+	// BaseCapability is the capability that gives XPU Manager access to the GPU PMU, which the
+	// engine utilization metrics are read from. PERFMON is enough on kernels that support it
+	// (upstream 5.8 and newer, or older ones with it backported). Older kernels require the
+	// much broader SYS_ADMIN instead, without it those metrics are missing.
+	// Defaults to PERFMON.
+	// +kubebuilder:validation:Enum=PERFMON;SYS_ADMIN
+	// +kubebuilder:default:=PERFMON
+	// +optional
+	BaseCapability string `json:"baseCapability,omitempty"`
 }
 
 // OTLPSpec selects the transport used for exporting to an OTLP gateway. Exactly one of the

@@ -43,12 +43,17 @@ var _ = Describe("ClusterPolicy OpenShift SCC builders", func() {
 	})
 
 	It("buildXpuManagerSCC sets correct fields", func() {
-		scc := buildXpuManagerSCC("xpum-builder-test")
+		scc := buildXpuManagerSCC("xpum-builder-test", capPerfmon)
 
 		Expect(scc.GetName()).To(Equal("xpum-builder-test"))
 		Expect(scc.Object["allowPrivilegedContainer"]).To(BeFalse())
 
 		caps, ok := scc.Object["allowedCapabilities"].([]interface{})
+		Expect(ok).To(BeTrue())
+		Expect(caps).To(ConsistOf("PERFMON", "NET_ADMIN"))
+
+		scc = buildXpuManagerSCC("xpum-builder-test", capSysAdmin)
+		caps, ok = scc.Object["allowedCapabilities"].([]interface{})
 		Expect(ok).To(BeTrue())
 		Expect(caps).To(ConsistOf("SYS_ADMIN", "NET_ADMIN"))
 

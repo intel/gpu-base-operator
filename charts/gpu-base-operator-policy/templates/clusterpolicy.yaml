@@ -94,6 +94,12 @@ spec:
 {{- if .Values.xpu.crashLog }}
     crashLog: true
 {{- end }}
+{{- with .Values.xpu.securityContext }}
+{{- if .baseCapability }}
+    securityContext:
+      baseCapability: {{ .baseCapability | quote }}
+{{- end }}
+{{- end }}
 {{- with .Values.xpu.otlp }}
     otlp:
       {{- toYaml . | nindent 6 }}

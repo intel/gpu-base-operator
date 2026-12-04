@@ -374,11 +374,35 @@ var _ = Describe("XPU manager daemonset", func() {
 
 			controller.updateDaemonSetObject(ds, cp, "", xpumdConfig{})
 			controller.updateDaemonSetObject(ds, cp, "", xpumdConfig{})
-			Expect(xpumd(ds).SecurityContext.Capabilities.Add).To(ConsistOf(core.Capability("SYS_ADMIN"), netAdminCapability))
+			Expect(xpumd(ds).SecurityContext.Capabilities.Add).To(Equal([]core.Capability{capPerfmon, netAdminCapability}))
 
 			cp.Spec.XpuManagerSpec.InfoLogs = false
 			controller.updateDaemonSetObject(ds, cp, "", xpumdConfig{})
-			Expect(xpumd(ds).SecurityContext.Capabilities.Add).To(ConsistOf(core.Capability("SYS_ADMIN")))
+			Expect(xpumd(ds).SecurityContext.Capabilities.Add).To(Equal([]core.Capability{capPerfmon}))
+		})
+
+		It("defaults the base capability to PERFMON and switches to SYS_ADMIN and back", func() {
+			cp := &v1alpha.ClusterPolicy{}
+			ds := deployments.XpuManagerDaemonset()
+			addedCaps := func() []core.Capability { return xpumd(ds).SecurityContext.Capabilities.Add }
+
+			controller.updateDaemonSetObject(ds, cp, "", xpumdConfig{})
+			Expect(addedCaps()).To(Equal([]core.Capability{capPerfmon}))
+
+			cp.Spec.XpuManagerSpec.SecurityContext = &v1alpha.XpuManagerSecurityContext{}
+			controller.updateDaemonSetObject(ds, cp, "", xpumdConfig{})
+			Expect(addedCaps()).To(Equal([]core.Capability{capPerfmon}))
+
+			cp.Spec.XpuManagerSpec.SecurityContext.BaseCapability = string(capSysAdmin)
+			cp.Spec.XpuManagerSpec.InfoLogs = true
+			controller.updateDaemonSetObject(ds, cp, "", xpumdConfig{})
+			controller.updateDaemonSetObject(ds, cp, "", xpumdConfig{})
+			Expect(addedCaps()).To(Equal([]core.Capability{capSysAdmin, netAdminCapability}))
+			Expect(xpumd(ds).SecurityContext.Capabilities.Drop).To(ContainElement(core.Capability("ALL")))
+
+			cp.Spec.XpuManagerSpec.SecurityContext.BaseCapability = string(capPerfmon)
+			controller.updateDaemonSetObject(ds, cp, "", xpumdConfig{})
+			Expect(addedCaps()).To(Equal([]core.Capability{capPerfmon, netAdminCapability}))
 		})
 
 		It("sets the readiness probe only when the config serves the health check", func() {
