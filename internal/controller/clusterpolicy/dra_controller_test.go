@@ -379,14 +379,16 @@ var _ = Describe("ClusterPolicy Controller for DRA", func() {
 
 				controller.updateDaemonSetObject(ds, &v1alpha.ClusterPolicy{Spec: v1alpha.ClusterPolicySpec{CDI: cdi}})
 
+				// Matches the type the API server defaults to.
+				unset := v1.HostPathUnset
 				volumes := ds.Spec.Template.Spec.Volumes
 				Expect(volumes).To(ContainElement(v1.Volume{
 					Name:         draStaticCDIVolume,
-					VolumeSource: v1.VolumeSource{HostPath: &v1.HostPathVolumeSource{Path: expectedStatic}},
+					VolumeSource: v1.VolumeSource{HostPath: &v1.HostPathVolumeSource{Path: expectedStatic, Type: &unset}},
 				}))
 				Expect(volumes).To(ContainElement(v1.Volume{
 					Name:         draDynamicCDIVolume,
-					VolumeSource: v1.VolumeSource{HostPath: &v1.HostPathVolumeSource{Path: expectedDynamic}},
+					VolumeSource: v1.VolumeSource{HostPath: &v1.HostPathVolumeSource{Path: expectedDynamic, Type: &unset}},
 				}))
 
 				mounts := ds.Spec.Template.Spec.Containers[0].VolumeMounts

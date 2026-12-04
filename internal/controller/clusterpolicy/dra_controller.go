@@ -350,6 +350,10 @@ func (r *DRAReconciler) updateDaemonSetObject(ds *apps.DaemonSet, spec *v1alpha.
 
 	cspec := &ds.Spec.Template.Spec
 
+	// Volumes and mounts always come from the embedded manifest, so that
+	// manifest changes reach DaemonSets created by older operator versions.
+	resetVolumes(cspec, &deployments.DynamicResourceAllocationDaemonset().Spec.Template.Spec)
+
 	cdi := spec.Spec.CDI.WithDefaults()
 	setHostPath(cspec.Volumes, draStaticCDIVolume, cdi.StaticHostPath)
 	setHostPath(cspec.Volumes, draDynamicCDIVolume, cdi.DynamicHostPath)
