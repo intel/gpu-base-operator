@@ -85,6 +85,23 @@ func generateAffinity(affinity *core.Affinity) *core.Affinity {
 }
 
 // setHostPath points the named hostPath volume to path, leaving the rest of the volume intact.
+// resetVolumes replaces the pod volumes and the first container's volume
+// mounts with the ones from base. HostPath volumes without a type get the
+// API server's default type, so a live object compares equal to the desired
+// one and is not patched on every reconcile.
+func resetVolumes(spec, base *core.PodSpec) {
+	spec.Volumes = base.Volumes
+	spec.Containers[0].VolumeMounts = base.Containers[0].VolumeMounts
+
+	for i := range spec.Volumes {
+		hp := spec.Volumes[i].HostPath
+		if hp != nil && hp.Type == nil {
+			unset := core.HostPathUnset
+			hp.Type = &unset
+		}
+	}
+}
+
 func setHostPath(volumes []core.Volume, name, path string) {
 	for i := range volumes {
 		if volumes[i].Name == name && volumes[i].HostPath != nil {

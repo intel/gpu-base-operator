@@ -19,7 +19,6 @@ package clusterpolicy
 import (
 	"context"
 	"fmt"
-	"slices"
 	"strings"
 
 	apps "k8s.io/api/apps/v1"
@@ -100,24 +99,9 @@ func addXpumdMounts(spec *core.PodSpec) {
 	)
 }
 
-func removeXpumdMounts(spec *core.PodSpec) {
-	for i, v := range spec.Volumes {
-		if v.Name == xpumdVolumeName {
-			spec.Volumes = slices.Delete(spec.Volumes, i, i+1)
-			break
-		}
-	}
-
-	for i, vm := range spec.Containers[0].VolumeMounts {
-		if vm.Name == xpumdVolumeName {
-			spec.Containers[0].VolumeMounts = slices.Delete(spec.Containers[0].VolumeMounts, i, i+1)
-			break
-		}
-	}
-}
-
 func dpArgs(spec *v1alpha.ClusterPolicy) []string {
-	args := []string{}
+	// Host's /dev is mounted under /host in the container.
+	args := []string{"-prefix=/host"}
 
 	dpspec := spec.Spec.DevicePluginSpec
 
@@ -176,6 +160,10 @@ func (r *DevicePluginReconciler) updateDaemonSetObject(ds *apps.DaemonSet, spec 
 
 	cspec := &ds.Spec.Template.Spec
 
+	// Volumes and mounts always come from the embedded manifest, so that
+	// manifest changes reach DaemonSets created by older operator versions.
+	resetVolumes(cspec, &deployments.DevicePluginDaemonset().Spec.Template.Spec)
+
 	setHostPath(cspec.Volumes, dpCDIVolume, spec.Spec.CDI.WithDefaults().DynamicHostPath)
 
 	secrets := []core.LocalObjectReference{}
@@ -194,8 +182,6 @@ func (r *DevicePluginReconciler) updateDaemonSetObject(ds *apps.DaemonSet, spec 
 
 	if spec.Spec.ResourceMonitoring {
 		addXpumdMounts(cspec)
-	} else {
-		removeXpumdMounts(cspec)
 	}
 
 	if r.Opts.OpenShift {

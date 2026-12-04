@@ -480,7 +480,7 @@ var _ = Describe("Device Plugin", func() {
 				},
 			}
 			args := dpArgs(spec)
-			Expect(args).To(BeEmpty())
+			Expect(args).To(Equal([]string{"-prefix=/host"}))
 		})
 
 		It("Resource monitoring enabled", func() {
@@ -557,7 +557,8 @@ var _ = Describe("Device Plugin", func() {
 				},
 			}
 			args := dpArgs(spec)
-			Expect(args).To(HaveLen(5))
+			Expect(args).To(HaveLen(6))
+			Expect(args).To(ContainElement("-prefix=/host"))
 			Expect(args).To(ContainElement("-enable-monitoring"))
 			Expect(args).To(ContainElement("-v=3"))
 			Expect(args).To(ContainElement("-xpumd-endpoint=/run/xpumd/intel_xpu_info.sock"))
@@ -758,7 +759,7 @@ var _ = Describe("Device Plugin", func() {
 			}
 		})
 
-		It("removeXpumdMounts is a no-op when runxpumd is not present", func() {
+		It("does not add volumes when ResourceMonitoring is disabled", func() {
 			cp := &v1alpha.ClusterPolicy{
 				Spec: v1alpha.ClusterPolicySpec{
 					ResourceMonitoring: false,
@@ -777,5 +778,77 @@ var _ = Describe("Device Plugin", func() {
 			Expect(ds.Spec.Template.Spec.Volumes).To(HaveLen(initialVolCount))
 			Expect(ds.Spec.Template.Spec.Containers[0].VolumeMounts).To(HaveLen(initialMountCount))
 		})
+	})
+})
+
+var _ = Describe("Device Plugin DaemonSet upgrade", func() {
+	It("replaces volumes of a DaemonSet created by an older operator and then stays stable", func() {
+		ctx := context.Background()
+		ns := "dp-upgrade"
+		Expect(k8sClient.Create(ctx, &v1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}})).To(Succeed())
+
+		cp := &v1alpha.ClusterPolicy{
+			ObjectMeta: metav1.ObjectMeta{Name: "dp-upgrade"},
+			Spec: v1alpha.ClusterPolicySpec{
+				ResourceRegistration: "dp",
+				ResourceMonitoring:   true,
+				DevicePluginSpec:     v1alpha.DevicePluginSpec{PluginImage: "intel/intel-gpu-plugin:test"},
+			},
+		}
+		r := &DevicePluginReconciler{Client: k8sClient, Opts: common.ControllerOpts{Namespace: ns, ReqName: cp.Name}}
+
+		By("creating a DaemonSet with the pre-0.37.3 /dev/dri and /sys/class/drm mounts")
+		old := r.buildDaemonSet(cp)
+		old.Spec.Template.Spec.Containers[0].Args = nil
+		old.Spec.Template.Spec.Containers[0].VolumeMounts = []v1.VolumeMount{
+			{Name: "devfs", MountPath: "/dev/dri", ReadOnly: true},
+			{Name: "sysfsdrm", MountPath: "/sys/class/drm", ReadOnly: true},
+			{Name: "kubeletsockets", MountPath: "/var/lib/kubelet/device-plugins"},
+		}
+		old.Spec.Template.Spec.Volumes = []v1.Volume{
+			{Name: "devfs", VolumeSource: v1.VolumeSource{HostPath: &v1.HostPathVolumeSource{Path: "/dev/dri"}}},
+			{Name: "sysfsdrm", VolumeSource: v1.VolumeSource{HostPath: &v1.HostPathVolumeSource{Path: "/sys/class/drm"}}},
+			{Name: "kubeletsockets", VolumeSource: v1.VolumeSource{HostPath: &v1.HostPathVolumeSource{Path: "/var/lib/kubelet/device-plugins"}}},
+		}
+		Expect(k8sClient.Create(ctx, old)).To(Succeed())
+
+		_, err := r.Reconcile(ctx, cp)
+		Expect(err).NotTo(HaveOccurred())
+
+		key := types.NamespacedName{Namespace: ns, Name: r.buildDaemonSetName(cp.Name)}
+		ds := &apps.DaemonSet{}
+		Expect(k8sClient.Get(ctx, key, ds)).To(Succeed())
+
+		pod := ds.Spec.Template.Spec
+		Expect(pod.Containers[0].Args).To(ContainElement("-prefix=/host"))
+
+		mounts := map[string]string{}
+		for _, m := range pod.Containers[0].VolumeMounts {
+			mounts[m.Name] = m.MountPath
+		}
+		Expect(mounts).To(Equal(map[string]string{
+			"devfs":          "/host/dev",
+			"kubeletsockets": "/var/lib/kubelet/device-plugins",
+			dpCDIVolume:      "/var/run/cdi",
+			xpumdVolumeName:  "/run/xpumd",
+		}))
+
+		hostPaths := map[string]string{}
+		for _, vol := range pod.Volumes {
+			hostPaths[vol.Name] = vol.HostPath.Path
+		}
+		Expect(hostPaths).To(Equal(map[string]string{
+			"devfs":          "/dev",
+			"kubeletsockets": "/var/lib/kubelet/device-plugins",
+			dpCDIVolume:      v1alpha.CDIDefaultDynamicHostPath,
+			xpumdVolumeName:  "/run/xpumd",
+		}))
+
+		By("reconciling again without changes")
+		rv := ds.ResourceVersion
+		_, err = r.Reconcile(ctx, cp)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(k8sClient.Get(ctx, key, ds)).To(Succeed())
+		Expect(ds.ResourceVersion).To(Equal(rv))
 	})
 })
