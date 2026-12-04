@@ -7,6 +7,20 @@ on:
         default: "self-hosted"
         required: false
         type: string
+      version:
+        description: Chart and image version (no leading 'v'). Empty publishes the charts as they are in the tree.
+        default: ""
+        required: false
+        type: string
+  workflow_call:
+    inputs:
+      runner:
+        required: true
+        type: string
+      version:
+        required: false
+        type: string
+        default: ""
 
 permissions: {}
 
@@ -30,13 +44,20 @@ jobs:
           fetch-tags: true
 
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
-      - name: Log in to the Container registry
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
-        if: inputs.runner != 'self-hosted'
+      # REGISTRY_USER/REGISTRY_PASSWORD secrets are set in the internal repo; without them,
+      # log in to ghcr.io with the workflow token.
+      - name: Log in to the container registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          username: ${{ secrets.REGISTRY_USER || github.actor }}
+          password: ${{ secrets.REGISTRY_PASSWORD || secrets.GITHUB_TOKEN }}
+
+      - name: Set chart version and registry
+        if: inputs.version != ''
+        env:
+          VERSION: ${{ inputs.version }}
+        run: scripts/set-version.sh "$VERSION" "$RELEASE_REGISTRY"
 
       - name: Push packaged Helm chart
         run: make helm-push-chart
