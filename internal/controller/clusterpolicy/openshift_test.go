@@ -50,7 +50,7 @@ var _ = Describe("ClusterPolicy OpenShift SCC builders", func() {
 
 		caps, ok := scc.Object["allowedCapabilities"].([]interface{})
 		Expect(ok).To(BeTrue())
-		Expect(caps).To(ContainElement("SYS_ADMIN"))
+		Expect(caps).To(ConsistOf("SYS_ADMIN", "NET_ADMIN"))
 
 		drops, ok := scc.Object["requiredDropCapabilities"].([]interface{})
 		Expect(ok).To(BeTrue())
