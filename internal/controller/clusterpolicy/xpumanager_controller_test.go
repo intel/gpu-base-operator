@@ -66,7 +66,7 @@ var _ = Describe("XPU manager daemonset", func() {
 			cp := newCp()
 
 			ds := deployments.XpuManagerDaemonset()
-			controller.updateDaemonSetObject(ds, cp, "", "test-otel-cm", "hash-a")
+			controller.updateDaemonSetObject(ds, cp, "", xpumdConfig{cmName: "test-otel-cm", hash: "hash-a"})
 			Expect(ds.Spec.Template.Spec.Containers[0].Image).To(Equal("foobar:1.2.3"))
 			Expect(ds.Spec.Template.Annotations[otelConfigHashKey]).To(Equal("hash-a"))
 			for k, v := range ds.Spec.Template.Spec.Containers[0].Resources.Requests {
@@ -81,7 +81,7 @@ var _ = Describe("XPU manager daemonset", func() {
 			}
 
 			cp.Spec.XpuManagerSpec.MonitoringResource = "i915_monitoring"
-			controller.updateDaemonSetObject(ds, cp, "", "test-otel-cm", "hash-b")
+			controller.updateDaemonSetObject(ds, cp, "", xpumdConfig{cmName: "test-otel-cm", hash: "hash-b"})
 			Expect(ds.Spec.Template.Annotations[otelConfigHashKey]).To(Equal("hash-b"))
 			for k, v := range ds.Spec.Template.Spec.Containers[0].Resources.Requests {
 				switch k {
@@ -101,7 +101,7 @@ var _ = Describe("XPU manager daemonset", func() {
 			cp.Spec.UseNFDLabeling = true
 
 			ds := deployments.XpuManagerDaemonset()
-			controller.updateDaemonSetObject(ds, cp, "", "test-otel-cm", "hash-a")
+			controller.updateDaemonSetObject(ds, cp, "", xpumdConfig{cmName: "test-otel-cm", hash: "hash-a"})
 
 			Expect(ds.Spec.Template.Spec.NodeSelector).To(HaveKeyWithValue("kubernetes.io/arch", "amd64"))
 			Expect(ds.Spec.Template.Spec.NodeSelector["intel.feature.node.kubernetes.io/gpu"]).To(Equal("true"))
@@ -123,11 +123,11 @@ var _ = Describe("XPU manager daemonset", func() {
 			}
 
 			ds := deployments.XpuManagerDaemonset()
-			controller.updateDaemonSetObject(ds, cp, "", "test-otel-cm", "hash-a")
+			controller.updateDaemonSetObject(ds, cp, "", xpumdConfig{cmName: "test-otel-cm", hash: "hash-a"})
 			Expect(ds.Spec.Template.Spec.Affinity).To(Equal(cp.Spec.XpuManagerSpec.Affinity))
 
 			cp.Spec.XpuManagerSpec.Affinity = nil
-			controller.updateDaemonSetObject(ds, cp, "", "test-otel-cm", "hash-a")
+			controller.updateDaemonSetObject(ds, cp, "", xpumdConfig{cmName: "test-otel-cm", hash: "hash-a"})
 			Expect(ds.Spec.Template.Spec.Affinity).To(BeNil())
 		})
 
@@ -139,7 +139,7 @@ var _ = Describe("XPU manager daemonset", func() {
 			cp.Spec.NodeSelector = map[string]string{"foo": "bar"}
 
 			ds := deployments.XpuManagerDaemonset()
-			controller.updateDaemonSetObject(ds, cp, "", "test-otel-cm", "hash-a")
+			controller.updateDaemonSetObject(ds, cp, "", xpumdConfig{cmName: "test-otel-cm", hash: "hash-a"})
 
 			Expect(ds.Spec.Template.Spec.NodeSelector).To(HaveLen(2))
 			Expect(ds.Spec.Template.Spec.NodeSelector["foo"]).To(Equal("bar"))
@@ -148,7 +148,7 @@ var _ = Describe("XPU manager daemonset", func() {
 			cp.Spec.UseNFDLabeling = true
 			cp.Spec.NodeSelector = nil
 
-			controller.updateDaemonSetObject(ds, cp, "", "test-otel-cm", "hash-a")
+			controller.updateDaemonSetObject(ds, cp, "", xpumdConfig{cmName: "test-otel-cm", hash: "hash-a"})
 
 			Expect(ds.Spec.Template.Spec.NodeSelector).To(HaveLen(2))
 			Expect(ds.Spec.Template.Spec.NodeSelector["kubernetes.io/arch"]).To(Equal("amd64"))
@@ -162,7 +162,7 @@ var _ = Describe("XPU manager daemonset", func() {
 			}
 
 			ds := deployments.XpuManagerDaemonset()
-			controller.updateDaemonSetObject(ds, cp, "", "test-otel-cm", "hash-a")
+			controller.updateDaemonSetObject(ds, cp, "", xpumdConfig{cmName: "test-otel-cm", hash: "hash-a"})
 
 			Expect(ds.Spec.Template.Spec.NodeSelector).To(HaveLen(2))
 			Expect(ds.Spec.Template.Spec.NodeSelector["kubernetes.io/arch"]).To(Equal("amd64"))
@@ -183,7 +183,7 @@ var _ = Describe("XPU manager daemonset", func() {
 			}
 
 			ds := deployments.XpuManagerDaemonset()
-			controller.updateDaemonSetObject(ds, cp, "", "test-otel-cm", "hash-a")
+			controller.updateDaemonSetObject(ds, cp, "", xpumdConfig{cmName: "test-otel-cm", hash: "hash-a"})
 
 			Expect(ds.Spec.Template.Spec.Tolerations[0].Key).To(Equal("my-toleration"))
 			Expect(ds.Spec.Template.Spec.Tolerations[0].Operator).To(Equal(core.TolerationOpExists))
@@ -193,7 +193,7 @@ var _ = Describe("XPU manager daemonset", func() {
 
 			cp.Spec.PullSecret = nil
 			cp.Spec.Tolerations = nil
-			controller.updateDaemonSetObject(ds, cp, "", "test-otel-cm", "hash-a")
+			controller.updateDaemonSetObject(ds, cp, "", xpumdConfig{cmName: "test-otel-cm", hash: "hash-a"})
 
 			Expect(ds.Spec.Template.Spec.Tolerations).To(BeEmpty())
 			Expect(ds.Spec.Template.Spec.ImagePullSecrets).To(BeEmpty())
@@ -203,7 +203,7 @@ var _ = Describe("XPU manager daemonset", func() {
 			cp := newCp()
 
 			ds := deployments.XpuManagerDaemonset()
-			controller.updateDaemonSetObject(ds, cp, "", "test-otel-cm", "hash-a")
+			controller.updateDaemonSetObject(ds, cp, "", xpumdConfig{cmName: "test-otel-cm", hash: "hash-a"})
 
 			Expect(ds.Spec.Template.Spec.AutomountServiceAccountToken).NotTo(BeNil())
 			Expect(*ds.Spec.Template.Spec.AutomountServiceAccountToken).To(BeFalse())
@@ -230,15 +230,15 @@ var _ = Describe("XPU manager daemonset", func() {
 			}
 
 			ds := deployments.XpuManagerDaemonset()
-			controller.updateDaemonSetObject(ds, cp, "", "test-otel-cm", "hash-a")
+			controller.updateDaemonSetObject(ds, cp, "", xpumdConfig{cmName: "test-otel-cm", hash: "hash-a"})
 			Expect(volumeNames(ds)).NotTo(ContainElements(crashlogVolume, tracefsVolume))
 			Expect(mountNames(ds)).NotTo(ContainElements(crashlogVolume, tracefsVolume))
 
 			cp.Spec.XpuManagerSpec.CrashLog = true
 			cp.Spec.XpuManagerSpec.InfoLogs = true
-			controller.updateDaemonSetObject(ds, cp, "", "test-otel-cm", "hash-a")
+			controller.updateDaemonSetObject(ds, cp, "", xpumdConfig{cmName: "test-otel-cm", hash: "hash-a"})
 			// Reconciling twice must not duplicate the entries.
-			controller.updateDaemonSetObject(ds, cp, "", "test-otel-cm", "hash-a")
+			controller.updateDaemonSetObject(ds, cp, "", xpumdConfig{cmName: "test-otel-cm", hash: "hash-a"})
 			Expect(volumeNames(ds)).To(ContainElements(crashlogVolume, tracefsVolume))
 			Expect(mountNames(ds)).To(ContainElements(crashlogVolume, tracefsVolume))
 			Expect(volumeNames(ds)).To(HaveLen(len(deployments.XpuManagerDaemonset().Spec.Template.Spec.Volumes) + 2))
@@ -256,7 +256,7 @@ var _ = Describe("XPU manager daemonset", func() {
 
 			cp.Spec.XpuManagerSpec.CrashLog = false
 			cp.Spec.XpuManagerSpec.InfoLogs = false
-			controller.updateDaemonSetObject(ds, cp, "", "test-otel-cm", "hash-a")
+			controller.updateDaemonSetObject(ds, cp, "", xpumdConfig{cmName: "test-otel-cm", hash: "hash-a"})
 			Expect(volumeNames(ds)).NotTo(ContainElements(crashlogVolume, tracefsVolume))
 			Expect(mountNames(ds)).NotTo(ContainElements(crashlogVolume, tracefsVolume))
 		})
@@ -313,9 +313,9 @@ var _ = Describe("XPU manager daemonset", func() {
 			}
 
 			ds := deployments.XpuManagerDaemonset()
-			controller.updateDaemonSetObject(ds, cp, "", "test-otel-cm", "hash-a")
+			controller.updateDaemonSetObject(ds, cp, "", xpumdConfig{cmName: "test-otel-cm", hash: "hash-a"})
 			// Reconciling twice must not duplicate the entries.
-			controller.updateDaemonSetObject(ds, cp, "", "test-otel-cm", "hash-a")
+			controller.updateDaemonSetObject(ds, cp, "", xpumdConfig{cmName: "test-otel-cm", hash: "hash-a"})
 
 			env := ds.Spec.Template.Spec.Containers[0].Env
 			Expect(env).To(HaveLen(2))
@@ -343,13 +343,58 @@ var _ = Describe("XPU manager daemonset", func() {
 			Expect(findMount(ds, otlpClientCertVolume)).To(HaveField("ReadOnly", BeTrue()))
 
 			cp.Spec.XpuManagerSpec.OTLP = nil
-			controller.updateDaemonSetObject(ds, cp, "", "test-otel-cm", "hash-a")
+			controller.updateDaemonSetObject(ds, cp, "", xpumdConfig{cmName: "test-otel-cm", hash: "hash-a"})
 			Expect(ds.Spec.Template.Spec.Containers[0].Env).To(BeEmpty())
 			Expect(findVolume(ds, otlpCAVolume)).To(BeNil())
 			Expect(findVolume(ds, otlpClientCertVolume)).To(BeNil())
 			Expect(findMount(ds, otlpCAVolume)).To(BeNil())
 			Expect(findMount(ds, otlpClientCertVolume)).To(BeNil())
 		})
+	})
+
+	Context("xpumd health probe", func() {
+		controller := &XpuManagerReconciler{}
+
+		xpumd := func(ds *apps.DaemonSet) core.Container {
+			return ds.Spec.Template.Spec.Containers[0]
+		}
+
+		It("sets the readiness probe only when the config serves the health check", func() {
+			cp := &v1alpha.ClusterPolicy{}
+			ds := deployments.XpuManagerDaemonset()
+
+			controller.updateDaemonSetObject(ds, cp, "", xpumdConfig{healthCheck: true})
+			Expect(xpumd(ds).Ports).To(ContainElement(HaveField("Name", xpumdHealthPortName)))
+			Expect(xpumd(ds).ReadinessProbe).NotTo(BeNil())
+			Expect(xpumd(ds).ReadinessProbe.HTTPGet.Port.StrVal).To(Equal(xpumdHealthPortName))
+
+			controller.updateDaemonSetObject(ds, cp, "", xpumdConfig{healthCheck: false})
+			Expect(xpumd(ds).ReadinessProbe).To(BeNil())
+		})
+
+		It("finds the health check in the embedded config", func() {
+			Expect(otelHealthCheckReachable(deployments.XpuManagerOTelConfig())).To(BeTrue())
+		})
+
+		DescribeTable("decides whether an xpumd config's health check is reachable",
+			func(extensions []string, endpoint interface{}, expected bool) {
+				cfg := &deployments.OTelConfig{Service: deployments.OTelService{Extensions: extensions}}
+				if endpoint != nil {
+					cfg.Extensions = map[string]interface{}{
+						healthCheckExtension: map[string]interface{}{"endpoint": endpoint},
+					}
+				}
+
+				Expect(otelHealthCheckReachable(cfg)).To(Equal(expected))
+			},
+			Entry("all IPv4", []string{healthCheckExtension}, "0.0.0.0:13133", true),
+			Entry("all IPv6", []string{healthCheckExtension}, "[::]:13133", true),
+			Entry("empty host", []string{healthCheckExtension}, ":13133", true),
+			Entry("localhost only", []string{healthCheckExtension}, "localhost:13133", false),
+			Entry("other port", []string{healthCheckExtension}, "0.0.0.0:8888", false),
+			Entry("no endpoint (collector defaults to localhost)", []string{healthCheckExtension}, nil, false),
+			Entry("configured but not enabled in service", []string{"intel_device_watch"}, "0.0.0.0:13133", false),
+		)
 	})
 
 	Context("OTel config generation", func() {

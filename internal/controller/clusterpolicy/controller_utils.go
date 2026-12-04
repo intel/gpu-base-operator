@@ -85,19 +85,32 @@ func generateAffinity(affinity *core.Affinity) *core.Affinity {
 }
 
 // setHostPath points the named hostPath volume to path, leaving the rest of the volume intact.
-// resetVolumes replaces the pod volumes and the first container's volume
-// mounts with the ones from base. HostPath volumes without a type get the
-// API server's default type, so a live object compares equal to the desired
-// one and is not patched on every reconcile.
-func resetVolumes(spec, base *core.PodSpec) {
+// resetFromManifest replaces the pod volumes and the first container's volume
+// mounts, ports and security context with the ones from base, the embedded
+// manifest. Fields the operator doesn't set itself would otherwise keep the
+// values from whichever operator version created the DaemonSet.
+//
+// Values the API server would default are filled in, so a live object compares
+// equal to the desired one and is not patched on every reconcile.
+func resetFromManifest(spec, base *core.PodSpec) {
 	spec.Volumes = base.Volumes
-	spec.Containers[0].VolumeMounts = base.Containers[0].VolumeMounts
+
+	cont, baseCont := &spec.Containers[0], &base.Containers[0]
+	cont.VolumeMounts = baseCont.VolumeMounts
+	cont.Ports = baseCont.Ports
+	cont.SecurityContext = baseCont.SecurityContext
 
 	for i := range spec.Volumes {
 		hp := spec.Volumes[i].HostPath
 		if hp != nil && hp.Type == nil {
 			unset := core.HostPathUnset
 			hp.Type = &unset
+		}
+	}
+
+	for i := range cont.Ports {
+		if cont.Ports[i].Protocol == "" {
+			cont.Ports[i].Protocol = core.ProtocolTCP
 		}
 	}
 }

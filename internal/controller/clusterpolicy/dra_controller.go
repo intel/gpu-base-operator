@@ -19,6 +19,7 @@ package clusterpolicy
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	adreg "k8s.io/api/admissionregistration/v1"
 	apps "k8s.io/api/apps/v1"
@@ -281,9 +282,11 @@ func addHealthCheckIfMissing(container *core.Container, port int32) {
 	container.Ports = append(container.Ports, core.ContainerPort{
 		Name:          "healthcheck",
 		ContainerPort: port,
+		Protocol:      core.ProtocolTCP,
 	})
 
 	container.StartupProbe = &core.Probe{
+		SuccessThreshold: 1,
 		FailureThreshold: 60,
 		PeriodSeconds:    10,
 		TimeoutSeconds:   10,
@@ -296,6 +299,7 @@ func addHealthCheckIfMissing(container *core.Container, port int32) {
 	}
 
 	container.LivenessProbe = &core.Probe{
+		SuccessThreshold: 1,
 		FailureThreshold: 3,
 		PeriodSeconds:    30,
 		TimeoutSeconds:   10,
@@ -308,21 +312,11 @@ func addHealthCheckIfMissing(container *core.Container, port int32) {
 	}
 }
 
+// removeHealthCheckIfExists drops the health check port and probes. The probes
+// are cleared even without the port: resetFromManifest already removes the port,
+// and the manifest itself has no probes.
 func removeHealthCheckIfExists(container *core.Container) {
-	found := false
-
-	for i, p := range container.Ports {
-		if p.Name == "healthcheck" {
-			container.Ports = append(container.Ports[:i], container.Ports[i+1:]...)
-			found = true
-			break
-		}
-	}
-
-	if !found {
-		return
-	}
-
+	container.Ports = slices.DeleteFunc(container.Ports, func(p core.ContainerPort) bool { return p.Name == "healthcheck" })
 	container.StartupProbe = nil
 	container.LivenessProbe = nil
 }
@@ -350,9 +344,10 @@ func (r *DRAReconciler) updateDaemonSetObject(ds *apps.DaemonSet, spec *v1alpha.
 
 	cspec := &ds.Spec.Template.Spec
 
-	// Volumes and mounts always come from the embedded manifest, so that
-	// manifest changes reach DaemonSets created by older operator versions.
-	resetVolumes(cspec, &deployments.DynamicResourceAllocationDaemonset().Spec.Template.Spec)
+	// Volumes, mounts, ports and security context always come from the embedded
+	// manifest, so that manifest changes reach DaemonSets created by older
+	// operator versions. The health check and OpenShift settings are applied on top.
+	resetFromManifest(cspec, &deployments.DynamicResourceAllocationDaemonset().Spec.Template.Spec)
 
 	cdi := spec.Spec.CDI.WithDefaults()
 	setHostPath(cspec.Volumes, draStaticCDIVolume, cdi.StaticHostPath)

@@ -476,6 +476,7 @@ var _ = Describe("ClusterPolicy Controller for DRA", func() {
 			Expect(ds.Spec.Template.Spec.Containers[0].Ports).To(ContainElement(v1.ContainerPort{
 				Name:          "healthcheck",
 				ContainerPort: 51516,
+				Protocol:      v1.ProtocolTCP,
 			}))
 
 			Expect(ds.Spec.Template.Spec.Containers[0].StartupProbe).ToNot(BeNil())
