@@ -97,7 +97,7 @@ spec:
           - name: RELATED_IMAGE_GPU_DRA
             value: ghcr.io/intel/intel-gpu-resource-driver:v0.12.1@sha256:1479956240397c7207c3d38c0d296bd591cd66f26d432452f9a2d75336843776
           - name: RELATED_IMAGE_XPUMANAGER
-            value: ghcr.io/intel/xpumanager/xpumd:v2.3.0@sha256:539009b75c64159ca2202f52b94ae736ab3883c3497d30d65bd3d179357e1859
+            value: ghcr.io/intel/xpumanager/xpumd:v2.4.0@sha256:de6c8051b2fe0bc47535c067cdeb2803f03f2e67d0c4557813e58bc69414812a
         image: ghcr.io/intel/intel-gpu-base-operator:devel
         imagePullPolicy: IfNotPresent
         name: manager
