@@ -21,6 +21,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"net"
 	"slices"
 	"strings"
 
@@ -30,6 +31,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/klog/v2"
 	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -66,6 +68,11 @@ const (
 
 	xpumResourcePart = "xpu-manager"
 
+	// The xpumd readiness probe hits the collector's health_check extension.
+	healthCheckExtension = "health_check"
+	xpumdHealthPortName  = "health"
+	xpumdHealthPort      = 13133
+
 	// draAdminAccessLabel must be "true" on a namespace for the API server to accept
 	// ResourceClaims and ResourceClaimTemplates in it that request admin access.
 	draAdminAccessLabel = "resource.kubernetes.io/admin-access"
@@ -79,6 +86,16 @@ const (
 	otlpClientCertVolume   = "otlp-client-cert"
 	otlpClientCertMountDir = "/etc/otlp/client"
 )
+
+// xpumdConfig identifies the ConfigMap with the xpumd config and what the
+// DaemonSet needs to know about its content.
+type xpumdConfig struct {
+	cmName string
+	hash   string
+	// healthCheck is true when the config serves the health_check extension
+	// on the pod IP and the health port, so the readiness probe can reach it.
+	healthCheck bool
+}
 
 type XpuManagerReconciler struct {
 	client.Client
@@ -198,6 +215,34 @@ func setXpumdVolume(ds *apps.DaemonSet, name string, source *core.VolumeSource, 
 				MountPath: path,
 				ReadOnly:  readOnly,
 			})
+		}
+	}
+}
+
+// processXpumdReadinessProbe sets or clears the xpumd readiness probe. All
+// fields the API server would default are set, to avoid a patch per reconcile.
+func processXpumdReadinessProbe(ds *apps.DaemonSet, enabled bool) {
+	var probe *core.Probe
+
+	if enabled {
+		probe = &core.Probe{
+			ProbeHandler: core.ProbeHandler{
+				HTTPGet: &core.HTTPGetAction{
+					Path:   "/",
+					Port:   intstr.FromString(xpumdHealthPortName),
+					Scheme: core.URISchemeHTTP,
+				},
+			},
+			PeriodSeconds:    5,
+			TimeoutSeconds:   1,
+			SuccessThreshold: 1,
+			FailureThreshold: 3,
+		}
+	}
+
+	for c := range ds.Spec.Template.Spec.Containers {
+		if ds.Spec.Template.Spec.Containers[c].Name == xpumdContainerName {
+			ds.Spec.Template.Spec.Containers[c].ReadinessProbe = probe
 		}
 	}
 }
@@ -482,32 +527,60 @@ func setCriticalThreshold(rule *deployments.StatusRule, threshold float64) {
 	}
 }
 
+// otelHealthCheckReachable reports whether cfg enables the health_check
+// extension on an address the kubelet can probe through the pod IP.
+func otelHealthCheckReachable(cfg *deployments.OTelConfig) bool {
+	if !slices.Contains(cfg.Service.Extensions, healthCheckExtension) {
+		return false
+	}
+
+	ext, ok := cfg.Extensions[healthCheckExtension].(map[string]interface{})
+	if !ok {
+		return false
+	}
+
+	// The collector defaults to localhost, which the kubelet can't reach.
+	endpoint, _ := ext["endpoint"].(string)
+
+	host, port, err := net.SplitHostPort(endpoint)
+	if err != nil {
+		return false
+	}
+
+	return port == fmt.Sprint(xpumdHealthPort) && (host == "" || host == "0.0.0.0" || host == "::")
+}
+
 func otelConfigHash(data string) string {
 	hash := sha256.Sum256([]byte(data))
 
 	return hex.EncodeToString(hash[:])
 }
 
-func (r *XpuManagerReconciler) generateXpumdConfigEntries(ctx context.Context, cp *v1alpha.ClusterPolicy) (string, string, error) {
+func (r *XpuManagerReconciler) generateXpumdConfigEntries(ctx context.Context, cp *v1alpha.ClusterPolicy) (xpumdConfig, error) {
 	if cp.Spec.XpuManagerSpec.ConfigMapOverride == "" {
 		cmName := cp.Name + "-xpumanager-otel-config"
 
 		configHash, err := r.createOrUpdateOTelConfigMap(ctx, cp, cmName)
 		if err != nil {
-			return "", "", fmt.Errorf("unable to create or update otel ConfigMap: %w", err)
+			return xpumdConfig{}, fmt.Errorf("unable to create or update otel ConfigMap: %w", err)
 		}
 
-		return cmName, configHash, nil
-	} else {
-		cmName := cp.Spec.XpuManagerSpec.ConfigMapOverride
-
-		configHash, err := r.fetchConfigHashFromConfigMap(ctx, cmName)
-		if err != nil {
-			return "", "", fmt.Errorf("unable to fetch otel ConfigMap hash: %w", err)
-		}
-
-		return cmName, configHash, nil
+		// buildOTelConfigData leaves the extensions of the embedded config as they are.
+		return xpumdConfig{
+			cmName:      cmName,
+			hash:        configHash,
+			healthCheck: otelHealthCheckReachable(deployments.XpuManagerOTelConfig()),
+		}, nil
 	}
+
+	cmName := cp.Spec.XpuManagerSpec.ConfigMapOverride
+
+	cfg, err := r.fetchConfigFromConfigMap(ctx, cmName)
+	if err != nil {
+		return xpumdConfig{}, fmt.Errorf("unable to fetch otel ConfigMap: %w", err)
+	}
+
+	return cfg, nil
 }
 
 // createOrUpdateOTelConfigMap ensures the otel ConfigMap exists and is up to date.
@@ -612,21 +685,21 @@ func (r *XpuManagerReconciler) createMonitoringResourceClaim(ctx context.Context
 	return nil
 }
 
-func (r *XpuManagerReconciler) fetchConfigHashFromConfigMap(ctx context.Context, cmName string) (string, error) {
+func (r *XpuManagerReconciler) fetchConfigFromConfigMap(ctx context.Context, cmName string) (xpumdConfig, error) {
 	overrideCm := &core.ConfigMap{}
 
 	err := r.Get(ctx, client.ObjectKey{Name: cmName, Namespace: r.Opts.Namespace}, overrideCm)
 	if err != nil {
 		klog.Error(err, "unable to get override ConfigMap")
 
-		return "", err
+		return xpumdConfig{}, err
 	}
 
 	if _, ok := overrideCm.Data[otelConfigMapKey]; !ok {
 		err := fmt.Errorf("override ConfigMap %s does not contain key %s", cmName, otelConfigMapKey)
 		klog.Error(err)
 
-		return "", err
+		return xpumdConfig{}, err
 	}
 
 	xpxumConfig := deployments.OTelConfig{}
@@ -635,17 +708,27 @@ func (r *XpuManagerReconciler) fetchConfigHashFromConfigMap(ctx context.Context,
 		err := fmt.Errorf("failed to parse OTel config from override ConfigMap: %w", err)
 		klog.Error(err)
 
-		return "", err
+		return xpumdConfig{}, err
 	}
 
-	return otelConfigHash(overrideCm.Data[otelConfigMapKey]), nil
+	healthCheck := otelHealthCheckReachable(&xpxumConfig)
+	if !healthCheck {
+		klog.Infof("override ConfigMap %s does not serve the %s extension on 0.0.0.0:%d, not adding the xpumd readiness probe",
+			cmName, healthCheckExtension, xpumdHealthPort)
+	}
+
+	return xpumdConfig{
+		cmName:      cmName,
+		hash:        otelConfigHash(overrideCm.Data[otelConfigMapKey]),
+		healthCheck: healthCheck,
+	}, nil
 }
 
 func (r *XpuManagerReconciler) buildDaemonSetName(cpName string) string {
 	return fmt.Sprintf("%s-xpu-manager", cpName)
 }
 
-func (r *XpuManagerReconciler) updateDaemonSetObject(ds *apps.DaemonSet, spec *v1alpha.ClusterPolicy, draClaim string, otelConfigMapName string, otelConfigHash string) {
+func (r *XpuManagerReconciler) updateDaemonSetObject(ds *apps.DaemonSet, spec *v1alpha.ClusterPolicy, draClaim string, cfg xpumdConfig) {
 	name := r.buildDaemonSetName(spec.Name)
 
 	ds.Name = name
@@ -656,16 +739,17 @@ func (r *XpuManagerReconciler) updateDaemonSetObject(ds *apps.DaemonSet, spec *v
 	}
 
 	ds.Spec.Template.Annotations = map[string]string{
-		otelConfigHashKey: otelConfigHash,
+		otelConfigHashKey: cfg.hash,
 	}
 
-	// Volumes and mounts always come from the embedded manifest, so that
-	// manifest changes reach DaemonSets created by older operator versions.
-	// The process* helpers below add the optional ones on top.
-	resetVolumes(&ds.Spec.Template.Spec, &deployments.XpuManagerDaemonset().Spec.Template.Spec)
+	// Volumes, mounts, ports and security context always come from the embedded
+	// manifest, so that manifest changes reach DaemonSets created by older
+	// operator versions. The process* helpers below add the optional parts on top.
+	resetFromManifest(&ds.Spec.Template.Spec, &deployments.XpuManagerDaemonset().Spec.Template.Spec)
 
 	processContainerResources(ds, spec, draClaim)
-	processXpumdConfigMapMount(ds, otelConfigMapName)
+	processXpumdConfigMapMount(ds, cfg.cmName)
+	processXpumdReadinessProbe(ds, cfg.healthCheck)
 	processXpumdLogMounts(ds, spec)
 	processXpumdOTLP(ds, spec)
 	ds.Spec.Template.Spec.NodeSelector = generateNodeSelector(spec, r.Opts)
@@ -733,10 +817,10 @@ func (r *XpuManagerReconciler) cleanupOpenShiftResources(ctx context.Context, cp
 	common.DeleteOpenShiftSCCResources(ctx, r.Client, sccName, roleName, bindingName, saName, r.Opts.Namespace)
 }
 
-func (r *XpuManagerReconciler) buildDaemonSet(cp *v1alpha.ClusterPolicy, draClaim, cmName, configHash string) *apps.DaemonSet {
+func (r *XpuManagerReconciler) buildDaemonSet(cp *v1alpha.ClusterPolicy, draClaim string, cfg xpumdConfig) *apps.DaemonSet {
 	ds := deployments.XpuManagerDaemonset()
 
-	r.updateDaemonSetObject(ds, cp, draClaim, cmName, configHash)
+	r.updateDaemonSetObject(ds, cp, draClaim, cfg)
 
 	return ds
 }
@@ -821,17 +905,17 @@ func (r *XpuManagerReconciler) Reconcile(ctx context.Context, cp *v1alpha.Cluste
 		}
 	}
 
-	cmName, configHash, err := r.generateXpumdConfigEntries(ctx, cp)
+	cfg, err := r.generateXpumdConfigEntries(ctx, cp)
 	if err != nil {
 		klog.Error(err, "unable to create or fetch Xpumd config")
 
 		return ctrl.Result{}, err
 	}
 
-	ds := r.buildDaemonSet(cp, draClaim, cmName, configHash)
+	ds := r.buildDaemonSet(cp, draClaim, cfg)
 
 	if _, err := controllerutil.CreateOrPatch(ctx, r.Client, ds, func() error {
-		r.updateDaemonSetObject(ds, cp, draClaim, cmName, configHash)
+		r.updateDaemonSetObject(ds, cp, draClaim, cfg)
 
 		return nil
 	}); err != nil {

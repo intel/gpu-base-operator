@@ -25,6 +25,7 @@ import (
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	v1alpha "github.com/intel/gpu-base-operator/api/v1alpha1"
@@ -61,9 +62,13 @@ var _ = Describe("DaemonSet volumes across operator upgrades", func() {
 			ResourceMonitoring: true,
 			DevicePluginSpec:   v1alpha.DevicePluginSpec{PluginImage: "intel/intel-gpu-plugin:test"},
 			DynamicResourceAllocationSpec: v1alpha.DynamicResourceAllocationSpec{
-				Image: "intel/intel-gpu-dra:test",
+				Image:          "intel/intel-gpu-dra:test",
+				PodHealthCheck: true,
 			},
-			XpuManagerSpec: v1alpha.XpuManagerSpec{Image: "intel/xpumanager:test", CrashLog: true},
+			XpuManagerSpec: v1alpha.XpuManagerSpec{
+				Image:    "intel/xpumanager:test",
+				CrashLog: true,
+			},
 		},
 	}
 	opts := common.ControllerOpts{Namespace: ns, ReqName: cp.Name}
@@ -77,7 +82,7 @@ var _ = Describe("DaemonSet volumes across operator upgrades", func() {
 		Expect(client.IgnoreAlreadyExists(err)).To(Succeed())
 	})
 
-	DescribeTable("drops volumes the manifest no longer has and is stable once updated",
+	DescribeTable("drops volumes the manifest no longer has, restores its security context and is stable once updated",
 		func(update func(*apps.DaemonSet), base *apps.DaemonSet, optional []string) {
 			ctx := context.Background()
 
@@ -91,6 +96,8 @@ var _ = Describe("DaemonSet volumes across operator upgrades", func() {
 			})
 			spec.Containers[0].VolumeMounts = append(spec.Containers[0].VolumeMounts,
 				v1.VolumeMount{Name: staleVolume, MountPath: "/stale"})
+			wantSecurityContext := spec.Containers[0].SecurityContext.DeepCopy()
+			spec.Containers[0].SecurityContext = &v1.SecurityContext{ReadOnlyRootFilesystem: ptr.To(false)}
 			Expect(k8sClient.Create(ctx, ds)).To(Succeed())
 			DeferCleanup(func() { Expect(k8sClient.Delete(ctx, ds)).To(Succeed()) })
 
@@ -101,6 +108,7 @@ var _ = Describe("DaemonSet volumes across operator upgrades", func() {
 			wantMounts := append(mountNameSet(&base.Spec.Template.Spec), optional...)
 			Expect(volumeNameSet(&ds.Spec.Template.Spec)).To(ConsistOf(wantVolumes))
 			Expect(mountNameSet(&ds.Spec.Template.Spec)).To(ConsistOf(wantMounts))
+			Expect(ds.Spec.Template.Spec.Containers[0].SecurityContext).To(Equal(wantSecurityContext))
 
 			Expect(k8sClient.Update(ctx, ds)).To(Succeed())
 
@@ -119,7 +127,9 @@ var _ = Describe("DaemonSet volumes across operator upgrades", func() {
 			func(ds *apps.DaemonSet) { dra.updateDaemonSetObject(ds, cp) },
 			deployments.DynamicResourceAllocationDaemonset(), []string{}),
 		Entry("XPU-Manager",
-			func(ds *apps.DaemonSet) { xpum.updateDaemonSetObject(ds, cp, "", "otel-config", "hash") },
+			func(ds *apps.DaemonSet) {
+				xpum.updateDaemonSetObject(ds, cp, "", xpumdConfig{cmName: "otel-config", hash: "hash", healthCheck: true})
+			},
 			deployments.XpuManagerDaemonset(), []string{crashlogVolume}),
 	)
 })

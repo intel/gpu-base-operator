@@ -160,9 +160,10 @@ func (r *DevicePluginReconciler) updateDaemonSetObject(ds *apps.DaemonSet, spec 
 
 	cspec := &ds.Spec.Template.Spec
 
-	// Volumes and mounts always come from the embedded manifest, so that
-	// manifest changes reach DaemonSets created by older operator versions.
-	resetVolumes(cspec, &deployments.DevicePluginDaemonset().Spec.Template.Spec)
+	// Volumes, mounts, ports and security context always come from the embedded
+	// manifest, so that manifest changes reach DaemonSets created by older
+	// operator versions.
+	resetFromManifest(cspec, &deployments.DevicePluginDaemonset().Spec.Template.Spec)
 
 	setHostPath(cspec.Volumes, dpCDIVolume, spec.Spec.CDI.WithDefaults().DynamicHostPath)
 

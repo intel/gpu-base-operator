@@ -51,6 +51,10 @@ spec:
         - name: http
           containerPort: 8080
           protocol: TCP
+        # health_check extension, probed only when the xpumd config enables it
+        - name: health
+          containerPort: 13133
+          protocol: TCP
         resources:
           requests:
             cpu: 10m
