@@ -49,7 +49,7 @@ type InfoLogsConfig struct {
 // IntelCrashlogReceiver is the configuration for the intel_crashlog receiver.
 type IntelCrashlogReceiver struct {
 	Directory       string            `json:"directory"`
-	Glob            string            `json:"glob"`
+	Globs           []string          `json:"globs"`
 	IgnoreOlderThan string            `json:"ignore_older_than,omitempty"`
 	AddAttributes   map[string]string `json:"add_attributes,omitempty"`
 }
@@ -149,8 +149,9 @@ type PrometheusExporter struct {
 
 // OTelService is the top-level service configuration block.
 type OTelService struct {
-	Telemetry OTelTelemetry `json:"telemetry"`
-	Pipelines OTelPipelines `json:"pipelines"`
+	Extensions []string      `json:"extensions,omitempty"`
+	Telemetry  OTelTelemetry `json:"telemetry"`
+	Pipelines  OTelPipelines `json:"pipelines"`
 }
 
 // OTelTelemetry configures the collector's own telemetry output.
