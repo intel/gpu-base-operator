@@ -63,6 +63,10 @@ xpu:
   # Both depend on kernel and xe KMD support.
   infoLogs: false
   crashLog: false
+  # Capability for reading the GPU PMU (engine utilization). PERFMON needs kernel 5.8+
+  # (or a backport), older kernels need SYS_ADMIN.
+  securityContext:
+    baseCapability: PERFMON
   # Export metrics and logs also to an OTLP gateway. Set exactly one of http or grpc.
   # Secrets and ConfigMaps referenced here have to be in the operator namespace.
 # otlp:

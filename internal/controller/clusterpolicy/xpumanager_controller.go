@@ -73,8 +73,12 @@ const (
 	xpumdHealthPortName  = "health"
 	xpumdHealthPort      = 13133
 
+	// Base capabilities for reading the GPU PMU, see xpumdBaseCapability.
+	capPerfmon  core.Capability = "PERFMON"
+	capSysAdmin core.Capability = "SYS_ADMIN"
+
 	// Needed for the RAS error events, which xpumd reads via DRM netlink.
-	netAdminCapability = core.Capability("NET_ADMIN")
+	netAdminCapability core.Capability = "NET_ADMIN"
 
 	// draAdminAccessLabel must be "true" on a namespace for the API server to accept
 	// ResourceClaims and ResourceClaimTemplates in it that request admin access.
@@ -222,12 +226,20 @@ func setXpumdVolume(ds *apps.DaemonSet, name string, source *core.VolumeSource, 
 	}
 }
 
-// processXpumdCapabilities adds NET_ADMIN, which the RAS error events need,
-// when the info logs are collected.
-func processXpumdCapabilities(ds *apps.DaemonSet, spec *v1alpha.ClusterPolicy) {
-	if !spec.Spec.XpuManagerSpec.InfoLogs {
-		return
+// xpumdBaseCapability returns the capability xpumd gets for reading the GPU PMU.
+func xpumdBaseCapability(cp *v1alpha.ClusterPolicy) core.Capability {
+	if sc := cp.Spec.XpuManagerSpec.SecurityContext; sc != nil && sc.BaseCapability == string(capSysAdmin) {
+		return capSysAdmin
 	}
+
+	return capPerfmon
+}
+
+// processXpumdCapabilities sets the base capability of the xpumd container in place of
+// the alternative one, and adds NET_ADMIN, which the RAS error events need, when the
+// info logs are collected. Other added capabilities are left as they are.
+func processXpumdCapabilities(ds *apps.DaemonSet, spec *v1alpha.ClusterPolicy) {
+	base := xpumdBaseCapability(spec)
 
 	for c := range ds.Spec.Template.Spec.Containers {
 		cont := &ds.Spec.Template.Spec.Containers[c]
@@ -245,7 +257,13 @@ func processXpumdCapabilities(ds *apps.DaemonSet, spec *v1alpha.ClusterPolicy) {
 		}
 
 		caps := cont.SecurityContext.Capabilities
-		if !slices.Contains(caps.Add, netAdminCapability) {
+		caps.Add = slices.DeleteFunc(caps.Add, func(c core.Capability) bool {
+			return c == capPerfmon || c == capSysAdmin || c == netAdminCapability
+		})
+		// First, as in the embedded manifest, so that re-applying it does not reorder the list.
+		caps.Add = slices.Insert(caps.Add, 0, base)
+
+		if spec.Spec.XpuManagerSpec.InfoLogs {
 			caps.Add = append(caps.Add, netAdminCapability)
 		}
 	}
@@ -822,14 +840,14 @@ func (r *XpuManagerReconciler) updateDaemonSetObject(ds *apps.DaemonSet, spec *v
 	}
 }
 
-func (r *XpuManagerReconciler) createOpenShiftResourcesIfNotExists(ctx context.Context, cpName string) error {
-	sccName, roleName, bindingName, saName := common.BuildOpenShiftNames(cpName, xpumResourcePart)
+func (r *XpuManagerReconciler) createOpenShiftResourcesIfNotExists(ctx context.Context, cp *v1alpha.ClusterPolicy) error {
+	sccName, roleName, bindingName, saName := common.BuildOpenShiftNames(cp.Name, xpumResourcePart)
 
 	if err := common.CreateServiceAccount(ctx, r.Client, saName, r.Opts.Namespace); err != nil {
 		return fmt.Errorf("failed to ensure XPUM ServiceAccount: %w", err)
 	}
 
-	if err := common.EnsureSCC(ctx, r.Client, buildXpuManagerSCC(sccName)); err != nil {
+	if err := common.EnsureSCC(ctx, r.Client, buildXpuManagerSCC(sccName, xpumdBaseCapability(cp))); err != nil {
 		return fmt.Errorf("failed to ensure XPUM SCC: %w", err)
 	}
 
@@ -911,7 +929,7 @@ func (r *XpuManagerReconciler) Reconcile(ctx context.Context, cp *v1alpha.Cluste
 	}
 
 	if r.Opts.OpenShift {
-		if err := r.createOpenShiftResourcesIfNotExists(ctx, cp.Name); err != nil {
+		if err := r.createOpenShiftResourcesIfNotExists(ctx, cp); err != nil {
 			klog.Error(err, "unable to ensure OpenShift resources for XPU Manager")
 
 			return ctrl.Result{}, err

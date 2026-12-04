@@ -3512,6 +3512,23 @@ spec:
                     - Always
                     - Disabled
                     type: string
+                  securityContext:
+                    description: SecurityContext tunes the privileges of the XPU Manager
+                      container.
+                    properties:
+                      baseCapability:
+                        default: PERFMON
+                        description: |-
+                          BaseCapability is the capability that gives XPU Manager access to the GPU PMU, which the
+                          engine utilization metrics are read from. PERFMON is enough on kernels that support it
+                          (upstream 5.8 and newer, or older ones with it backported). Older kernels require the
+                          much broader SYS_ADMIN instead, without it those metrics are missing.
+                          Defaults to PERFMON.
+                        enum:
+                        - PERFMON
+                        - SYS_ADMIN
+                        type: string
+                    type: object
                 type: object
             required:
             - resourceRegistration

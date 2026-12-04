@@ -47,9 +47,9 @@ spec:
             drop:
               - ALL
             add:
-              # required for engine utilization
-              # (bug in underlying layers, PERFMON should be enough)
-              - SYS_ADMIN
+              # required for engine utilization. The operator replaces this with
+              # spec.xpu.securityContext.baseCapability (PERFMON or SYS_ADMIN).
+              - PERFMON
         ports:
         - name: http
           containerPort: 8080

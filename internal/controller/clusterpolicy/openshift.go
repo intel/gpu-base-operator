@@ -17,6 +17,7 @@ limitations under the License.
 package clusterpolicy
 
 import (
+	core "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/intel/gpu-base-operator/internal/controller/common"
@@ -48,8 +49,9 @@ func buildDevicePluginSCC(name string) *unstructured.Unstructured {
 }
 
 // buildXpuManagerSCC returns the SCC for the XPU Manager daemonset.
-// The daemonset runs as root and requires SYS_ADMIN capability.
-func buildXpuManagerSCC(name string) *unstructured.Unstructured {
+// The daemonset runs as root and requires the base capability (PERFMON or SYS_ADMIN, see
+// xpumdBaseCapability), plus NET_ADMIN when the info logs are collected.
+func buildXpuManagerSCC(name string, baseCapability core.Capability) *unstructured.Unstructured {
 	return common.BuildSCC(name, map[string]interface{}{
 		"allowPrivilegedContainer": false,
 		"allowHostDirVolumePlugin": true,
@@ -59,7 +61,7 @@ func buildXpuManagerSCC(name string) *unstructured.Unstructured {
 		"allowHostPorts":           false,
 		"allowPrivilegeEscalation": false,
 		// NET_ADMIN is only added to the pod when the info logs are collected.
-		"allowedCapabilities":      []interface{}{"SYS_ADMIN", "NET_ADMIN"},
+		"allowedCapabilities":      []interface{}{string(baseCapability), string(netAdminCapability)},
 		"defaultAddCapabilities":   nil,
 		"fsGroup":                  map[string]interface{}{"type": "RunAsAny"},
 		"readOnlyRootFilesystem":   false,

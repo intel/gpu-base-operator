@@ -506,13 +506,13 @@ func TestXpuManagerDaemonset_XpumdContainerSecurityContext(t *testing.T) {
 	}
 	foundAdd := false
 	for _, cap := range c.SecurityContext.Capabilities.Add {
-		if cap == "SYS_ADMIN" {
+		if cap == "PERFMON" {
 			foundAdd = true
 			break
 		}
 	}
 	if !foundAdd {
-		t.Error("capabilities.add must contain SYS_ADMIN on xpumd (required for engine utilization metrics)")
+		t.Error("capabilities.add must contain PERFMON on xpumd (required for engine utilization metrics)")
 	}
 }
 
