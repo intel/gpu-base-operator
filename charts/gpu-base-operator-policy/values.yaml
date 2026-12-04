@@ -46,7 +46,7 @@ dra:
 #           operator: DoesNotExist
 
 xpu:
-  image: ghcr.io/intel/xpumanager/xpumd:v2.3.0@sha256:539009b75c64159ca2202f52b94ae736ab3883c3497d30d65bd3d179357e1859
+  image: ghcr.io/intel/xpumanager/xpumd:v2.4.0@sha256:de6c8051b2fe0bc47535c067cdeb2803f03f2e67d0c4557813e58bc69414812a
   logLevel: 2
   monitoringResource: monitoring
   configMapOverride: ""

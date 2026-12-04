@@ -39,7 +39,7 @@ import (
 const (
 	DefaultDPImage  = "docker.io/intel/intel-gpu-plugin:0.37.3@sha256:020e26fc01a9f22431af8e51b97506767a32f7e50599057546611d8399a0b28b"
 	DefaultDRAImage = "ghcr.io/intel/intel-gpu-resource-driver:v0.12.1@sha256:1479956240397c7207c3d38c0d296bd591cd66f26d432452f9a2d75336843776"
-	DefaultXPUImage = "ghcr.io/intel/xpumanager/xpumd:v2.3.0@sha256:539009b75c64159ca2202f52b94ae736ab3883c3497d30d65bd3d179357e1859"
+	DefaultXPUImage = "ghcr.io/intel/xpumanager/xpumd:v2.4.0@sha256:de6c8051b2fe0bc47535c067cdeb2803f03f2e67d0c4557813e58bc69414812a"
 )
 
 // Env vars on the operator Deployment that override the default operand images. The
