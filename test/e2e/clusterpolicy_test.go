@@ -646,7 +646,8 @@ var _ = Describe("Kubectl apply", Label("kubectl", "clusterpolicy"), Ordered, fu
 			Eventually(waitForOTLPGatewayToReceiveXpumMetrics).Should(Succeed())
 		})
 
-		It("push XPUM crashlogs to OTLP gateway", Label("crashlog"), func() {
+		// The crashlog receiver globs for both *.crashlog and *.bin files.
+		DescribeTable("push XPUM crashlogs to OTLP gateway", Label("crashlog"), func(ext string) {
 			tmpDir, err := os.MkdirTemp("/tmp/", "operator-otlp*")
 			if err != nil {
 				Fail(fmt.Sprintf("couldn't create temporary directory: %+v", err))
@@ -678,7 +679,7 @@ var _ = Describe("Kubectl apply", Label("kubectl", "clusterpolicy"), Ordered, fu
 				waitForNamedPodToBecomeRunning(writerPod, otlpGatewayNamespace, g)
 			}).Should(Succeed())
 
-			fileName := fmt.Sprintf("e2e-crashlog-%d.crashlog", time.Now().Unix())
+			fileName := fmt.Sprintf("e2e-crashlog-%d.%s", time.Now().Unix(), ext)
 			content := "dummy GPU crash dump from the operator e2e test"
 
 			By("writing dummy crashlog file " + fileName)
@@ -689,7 +690,10 @@ var _ = Describe("Kubectl apply", Label("kubectl", "clusterpolicy"), Ordered, fu
 
 			By("validating that the OTLP gateway receives the crashlog from xpumd")
 			Eventually(waitForOTLPGatewayToReceiveCrashlog(fileName, content)).Should(Succeed())
-		})
+		},
+			Entry("with .crashlog extension", "crashlog"),
+			Entry("with .bin extension", "bin"),
+		)
 	})
 
 	Context("ClusterPolicy with XPUM OTLP export over HTTPS", Label("dra", "xpum", "otlp", "otlp-tls"), func() {
