@@ -11,7 +11,7 @@
 //  2. wait for simulated recovery duration
 //  3. write BDF to /sys/bus/pci/drivers/<driver>/bind
 //
-// A reflash (updatefw -t FDO) does the same, but also writes 0 to
+// A reflash (updatefw -t FDO, or -t COMPOSITE --fdo) does the same, but also writes 0 to
 // /sys/kernel/config/xe/<BDF>/survivability_mode while the device is unbound —
 // the configfs knob the xe KMD offers for entering survivability mode, which is
 // how a test device is put into the state a reflash recovers from. See
@@ -56,26 +56,28 @@ const (
 	// into survivability mode instead of initialising it normally.
 	survivabilityModeAttr = "survivability_mode"
 
-	// fwTypeFDO is the recovery reflash; the only updatefw type that touches the device.
-	fwTypeFDO = "FDO"
+	// fwTypeFDO is the recovery reflash; with fwTypeComposite + --fdo, the only updatefw
+	// invocations that touch the device.
+	fwTypeFDO       = "FDO"
+	fwTypeComposite = "COMPOSITE"
 	// fwTypeAMC is the one type the real tool flashes without a -d.
 	fwTypeAMC = "AMC"
 
-	// failMarker in a firmware file's contents makes updatefw fail. An FDO reflash checks it
+	// failMarker in a firmware file's contents makes updatefw fail. A reflash checks it
 	// before the rebind, so a failed reflash leaves the device bound.
 	failMarker = "FAKE_XPU_SMI_FAIL"
 
-	// updateDelayEnv overrides how long a non-FDO updatefw sleeps, as a Go duration ("3s").
+	// updateDelayEnv overrides how long a non-reflash updatefw sleeps, as a Go duration ("3s").
 	updateDelayEnv     = "FAKE_XPU_SMI_UPDATE_DELAY"
 	defaultUpdateDelay = 3 * time.Second
 
 	reflashDelay = 30 * time.Second
 )
 
-// knownFwTypes are the -t values updatefw accepts: the GPUFirmwareUpdate types plus FDO.
+// knownFwTypes are the -t values updatefw accepts: the GPUFirmwareUpdate types plus FDO and COMPOSITE.
 var knownFwTypes = []string{
 	"GFX", "GFX_DATA", "GFX_CODE_DATA", "GFX_PSCBIN", fwTypeAMC,
-	"FAN_TABLE", "VR_CONFIG", "OPROM_CODE", "OPROM_DATA", fwTypeFDO,
+	"FAN_TABLE", "VR_CONFIG", "OPROM_CODE", "OPROM_DATA", fwTypeFDO, fwTypeComposite,
 }
 
 func main() {
@@ -213,8 +215,8 @@ func cmdAMC(sysfsRoot string, args []string) int {
 //
 // The type picks one of two behaviours, because the two callers want different things:
 //
-//   - FDO is the recovery reflash. It sleeps reflashDelay, then rebinds the device, clearing the
-//     survivability_mode configfs knob while it is unbound — the rebind is what revives the card in
+//   - FDO, and COMPOSITE with --fdo, are the recovery reflash. It sleeps reflashDelay, then
+//     rebinds the device, clearing the survivability_mode configfs knob while it is unbound — the rebind is what revives the card in
 //     a recovery test. A file containing failMarker fails it before the rebind, leaving the device
 //     bound and untouched.
 //   - Every other type is a GPUFirmwareUpdate flash. It touches no device at all: it checks the
@@ -232,6 +234,7 @@ func cmdUpdateFW(sysfsRoot string, args []string) int {
 	fs.Bool("y", false, "Assume yes to all prompts")
 	fs.Bool("assumeyes", false, "Assume yes to all prompts (long form)")
 	fs.Bool("force", false, "Force firmware update")
+	fdo := fs.Bool("fdo", false, "Flash a COMPOSITE image in FDO mode")
 	globalSysfsRoot := fs.String("sysfs-root", sysfsRoot, "sysfs root path")
 
 	if err := fs.Parse(args); err != nil {
@@ -269,8 +272,13 @@ func cmdUpdateFW(sysfsRoot string, args []string) int {
 		return 1
 	}
 
-	if typ == fwTypeFDO {
-		return reflash(*globalSysfsRoot, bdf, path, content)
+	if *fdo && typ != fwTypeComposite {
+		fmt.Fprintf(os.Stderr, "updatefw: --fdo is only valid with -t %s\n", fwTypeComposite)
+		return 1
+	}
+
+	if typ == fwTypeFDO || *fdo {
+		return reflash(*globalSysfsRoot, bdf, typ, path, content)
 	}
 
 	target := bdf
@@ -300,13 +308,13 @@ func cmdUpdateFW(sysfsRoot string, args []string) int {
 //
 // A file containing failMarker fails the flash before the rebind. Failing any later would leave a
 // failed recovery that had nonetheless revived the card, which is not something to test against.
-func reflash(sysfsRoot, bdf, path string, content []byte) int {
-	fmt.Printf("fake-xpu-smi: simulating firmware update (sleeping %s) ...\n", reflashDelay)
+func reflash(sysfsRoot, bdf, typ, path string, content []byte) int {
+	fmt.Printf("fake-xpu-smi: simulating %s reflash of %s with %s (sleeping %s) ...\n", typ, bdf, path, reflashDelay)
 	time.Sleep(reflashDelay)
 
 	if bytes.Contains(content, []byte(failMarker)) {
-		fmt.Fprintf(os.Stderr, "fake-xpu-smi: FDO firmware update on %s failed: %s found in %s (simulated)\n",
-			bdf, failMarker, path)
+		fmt.Fprintf(os.Stderr, "fake-xpu-smi: %s firmware update on %s failed: %s found in %s (simulated)\n",
+			typ, bdf, failMarker, path)
 		return 1
 	}
 
@@ -317,7 +325,7 @@ func reflash(sysfsRoot, bdf, path string, content []byte) int {
 	})
 }
 
-// updateDelay returns how long a non-FDO update pretends to take. Short by default: update.sh calls
+// updateDelay returns how long a non-reflash update pretends to take. Short by default: update.sh calls
 // xpu-smi once per file and per matching GPU, so the delay multiplies quickly.
 func updateDelay() time.Duration {
 	v := os.Getenv(updateDelayEnv)
@@ -555,14 +563,14 @@ Environment variable precedence:
   2. SYSFS_ROOT
   3. /sys (default)
 
-All recovery commands (config, amc, updatefw -t FDO) perform:
+All recovery commands (config, amc, updatefw -t FDO, updatefw -t COMPOSITE --fdo) perform:
   unbind + bind of the provided BDF in /sys/bus/pci/drivers/<driver>/...
 
-Any other updatefw type touches no device: it checks the file, sleeps
+Any other updatefw invocation touches no device: it checks the file, sleeps
 $FAKE_XPU_SMI_UPDATE_DELAY (default 3s) and succeeds, or fails if the file
 contains FAKE_XPU_SMI_FAIL.
 
-updatefw -t FDO additionally clears xe's survivability mode while the device is unbound:
+A reflash (-t FDO, or -t COMPOSITE --fdo) additionally clears xe's survivability mode while the device is unbound:
   mkdir  <sysfs-root>/kernel/config/xe/<BDF>          (configfs group; gone after a reboot)
   write 0 to that directory's survivability_mode file`
 	fmt.Fprintln(os.Stderr, usage)
