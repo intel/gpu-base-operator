@@ -68,7 +68,7 @@ path: where the binary lives is the image's business.
 | `slot` | `xpu-smi config -d <bdf> --coldreset --force-reset-gpus` | PCIe slot power cycle; requires PCIe hot-plug support |
 | `amc` | `xpu-smi amc --gpuReset -d <bdf>` | Out-of-band reset through the card's AMC |
 | `sbr` | `xpu-smi config -d <bdf> --reset` | Secondary Bus Reset |
-| `reflash` | `xpu-smi updatefw -d <bdf> -t FDO -f <file>` | Flash the known good firmware onto a card in FDO mode |
+| `reflash` | `xpu-smi updatefw -d <bdf> -t FDO -f <file>`, or with `spec.firmware.type: COMPOSITE`: `xpu-smi updatefw -d <bdf> -t COMPOSITE -f <file> --fdo` | Flash the known good firmware onto a card in FDO mode |
 
 The three resets are **not** a severity ladder. Which one works is a property of the platform, not of
 the fault — `slot` where the PCIe slots do hot-plug, `sbr` on a BMG Pro card with a new enough kernel,
@@ -156,6 +156,7 @@ spec:
     pullPolicy: "IfNotPresent"
 
   firmware:             # required for reflash recovery
+    type: FDO           # FDO (default) or COMPOSITE
     source:
       containerSource:
         name: "docker.io/intel/intel-gpu-fw-binaries:devel"

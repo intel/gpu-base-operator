@@ -29,6 +29,11 @@ type RecoveryType string
 // +kubebuilder:validation:Enum=waiting-approval;missing-firmware;blocked;draining;in-progress;succeeded;failed
 type RecoveryEventState string
 
+// FirmwareType selects the kind of firmware image a reflash writes, and with it the xpu-smi
+// updatefw invocation.
+// +kubebuilder:validation:Enum=FDO;COMPOSITE
+type FirmwareType string
+
 // PlanState represents the overall state of the recovery plan.
 // +kubebuilder:validation:Enum=idle;error;active
 type PlanState string
@@ -42,6 +47,11 @@ const (
 	RecoveryTypeAMC RecoveryType = "amc"
 	// Reflash to bring a GPU with corrupted FW into an operational state.
 	RecoveryTypeReflash RecoveryType = "reflash"
+
+	// FirmwareTypeFDO flashes an FDO image: xpu-smi updatefw -t FDO.
+	FirmwareTypeFDO FirmwareType = "FDO"
+	// FirmwareTypeComposite flashes a composite image in FDO mode: xpu-smi updatefw -t COMPOSITE --fdo.
+	FirmwareTypeComposite FirmwareType = "COMPOSITE"
 
 	// RecoveryEventStateWaitingApproval means the event is pending admin approval. This is the first state
 	// for an event, but an error in event processing can also return it to this state.
@@ -260,7 +270,12 @@ type FirmwareSpec struct {
 	// Source specifies where the firmware file can be found.
 	Source FirmwareSource `json:"source"`
 
-	// File is the filename of the FDO firmware image to flash, relative to the root of the
+	// Type is the kind of firmware image in File: FDO or COMPOSITE.
+	// +kubebuilder:default=FDO
+	// +optional
+	Type FirmwareType `json:"type,omitempty"`
+
+	// File is the filename of the firmware image to flash, relative to the root of the
 	// source (no path components). Must start with an alphanumeric character or '_',
 	// which also rules out "." and "..".
 	// +kubebuilder:validation:Pattern=`^[a-zA-Z0-9_][a-zA-Z0-9._-]*$`

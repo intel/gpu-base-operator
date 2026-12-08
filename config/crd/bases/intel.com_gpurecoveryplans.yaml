@@ -200,7 +200,7 @@ spec:
                 properties:
                   file:
                     description: |-
-                      File is the filename of the FDO firmware image to flash, relative to the root of the
+                      File is the filename of the firmware image to flash, relative to the root of the
                       source (no path components). Must start with an alphanumeric character or '_',
                       which also rules out "." and "..".
                     pattern: ^[a-zA-Z0-9_][a-zA-Z0-9._-]*$
@@ -241,6 +241,14 @@ spec:
                         - name
                         type: object
                     type: object
+                  type:
+                    default: FDO
+                    description: 'Type is the kind of firmware image in File: FDO
+                      or COMPOSITE.'
+                    enum:
+                    - FDO
+                    - COMPOSITE
+                    type: string
                 required:
                 - file
                 - source

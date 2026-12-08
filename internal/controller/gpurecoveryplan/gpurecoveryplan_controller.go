@@ -1100,7 +1100,7 @@ func (r *GPURecoveryPlanReconciler) createReflashJob(ctx context.Context, plan *
 		// The template's command is /bin/sh -c, so the flash is one argument: a command line, not an
 		// argv. Overwriting args rather than command keeps the shell, which the template needs
 		// anyway, and leaves xpu-smi to be found on PATH inside whichever image the plan names.
-		c.Args = []string{buildFDOFlashCommand(evt.GPUBDF, fw.File)}
+		c.Args = []string{buildFlashCommand(evt.GPUBDF, fw.File, fw.Type)}
 	}
 
 	if err := r.Create(ctx, job); err != nil {
