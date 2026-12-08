@@ -245,7 +245,7 @@ func validDeviceBDF(bdf string) bool {
 // given BDF. Returns "" for a type xpu-smi has no reset for, reflash above all: it writes firmware
 // rather than resetting the device, so it is a different Job entirely.
 //
-// One string rather than an argv, as buildFDOFlashCommand is and for the same reason — see there.
+// One string rather than an argv, as buildFlashCommand is and for the same reason — see there.
 func buildResetCommand(bdf string, rt intelv1a1.RecoveryType) string {
 	switch rt {
 	case intelv1a1.RecoveryTypeSBR:
@@ -259,8 +259,8 @@ func buildResetCommand(bdf string, rt intelv1a1.RecoveryType) string {
 	}
 }
 
-// buildFDOFlashCommand returns the shell command line that reflashes one GPU from a firmware file the
-// fw-copy initContainer has staged in the shared volume.
+// buildFlashCommand returns the shell command line that reflashes one GPU from a firmware file the
+// fw-copy initContainer has staged in the shared volume. An empty fwType means FDO.
 //
 // One string, not an argv: the container it lands on runs /bin/sh -c, which takes the command from
 // its first operand only and turns the rest into positional parameters. As an argv this flashed
@@ -269,8 +269,13 @@ func buildResetCommand(bdf string, rt intelv1a1.RecoveryType) string {
 // Both interpolated values are shape-checked before they can reach here: the webhook allow-lists
 // spec.firmware.file down to [a-zA-Z0-9._-] (firmwareFileNamePattern) and detection drops any device
 // whose PCI address is not a BDF (validDeviceBDF).
-func buildFDOFlashCommand(bdf, file string) string {
-	return fmt.Sprintf("xpu-smi --timeout=0 updatefw -d %s -t FDO -f %s/%s -y --force", bdf, reflashStagingDir, file)
+func buildFlashCommand(bdf, file string, fwType intelv1a1.FirmwareType) string {
+	if fwType == intelv1a1.FirmwareTypeComposite {
+		return fmt.Sprintf("xpu-smi --timeout=0 updatefw -d %s -t COMPOSITE -f %s/%s --fdo -y",
+			bdf, reflashStagingDir, file)
+	}
+
+	return fmt.Sprintf("xpu-smi --timeout=0 updatefw -d %s -t FDO -f %s/%s -y", bdf, reflashStagingDir, file)
 }
 
 // firmwareImagePath returns path to the firmware file inside the firmware image.

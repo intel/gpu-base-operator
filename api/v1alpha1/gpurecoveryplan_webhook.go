@@ -322,6 +322,13 @@ func validateFirmware(fw *FirmwareSpec) error {
 		return fmt.Errorf("spec.firmware.source.volumeSource.name must not be empty")
 	}
 
+	// Empty is accepted and treated as FDO, matching the CRD default.
+	switch fw.Type {
+	case "", FirmwareTypeFDO, FirmwareTypeComposite:
+	default:
+		return fmt.Errorf("spec.firmware.type %q must be one of %s or %s", fw.Type, FirmwareTypeFDO, FirmwareTypeComposite)
+	}
+
 	// The filename is interpolated into the shell command the reflash Job runs, so both checks
 	// below are load-bearing rather than cosmetic: a path component would let the flash read
 	// outside the firmware mount, and the character allow-list keeps shell metacharacters out of

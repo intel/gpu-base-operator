@@ -64,9 +64,12 @@ spec:
     # as an insecure one) for the kubelet to pull the image.
     # insecureSkipTLSVerify: false
 
-  # The image to flash onto a GPU that has entered FDO mode. Always flashed as firmware type
-  # FDO — the only type that can revive such a card — so no type is configurable here.
+  # The image to flash onto a GPU that has entered FDO (survivability) mode.
   firmware:
+    # FDO (default) runs "xpu-smi updatefw -t FDO"; COMPOSITE runs
+    # "xpu-smi updatefw -t COMPOSITE --fdo" with a composite image.
+    type: FDO
+
     source:
       containerSource:
         name: registry.local/intel-gpu-fw-binaries:devel

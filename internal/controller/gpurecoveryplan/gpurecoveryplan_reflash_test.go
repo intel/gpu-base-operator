@@ -137,7 +137,7 @@ var _ = Describe("GPURecoveryPlan Controller: reflash Jobs", func() {
 			// silently flashes nothing.
 			Expect(flashC.Command).To(Equal([]string{"/bin/sh", "-c"}))
 			Expect(flashC.Args).To(HaveLen(1))
-			Expect(flashC.Args[0]).To(Equal(buildFDOFlashCommand(reflashBDF, reflashFile)))
+			Expect(flashC.Args[0]).To(Equal(buildFlashCommand(reflashBDF, reflashFile, intelv1a1.FirmwareTypeFDO)))
 
 			// An admin who has to check what was flashed onto which card reads this, not the pod log.
 			Expect(p.Status.Messages).To(ContainElement(SatisfyAll(
@@ -145,6 +145,21 @@ var _ = Describe("GPURecoveryPlan Controller: reflash Jobs", func() {
 				ContainSubstring(reflashFile),
 				ContainSubstring(evt.JobName),
 			)))
+		})
+
+		It("should flash a composite image when spec.firmware.type is COMPOSITE", func() {
+			r := newTestReconciler()
+			fw := containerFirmware()
+			fw.Type = intelv1a1.FirmwareTypeComposite
+			p := reflashPlan("plan-reflash-composite", "evt-reflash-composite", fw)
+
+			Expect(r.createRecoveryJob(ctx, p, &p.Status.Events[0])).To(Succeed())
+
+			job := getJob(p.Status.Events[0].JobName)
+			flashC := containerByName(job.Spec.Template.Spec.Containers, reflashJobContainer)
+			Expect(flashC).NotTo(BeNil())
+			Expect(flashC.Args).To(Equal([]string{
+				buildFlashCommand(reflashBDF, reflashFile, intelv1a1.FirmwareTypeComposite)}))
 		})
 
 		// The two halves of the reflash are wired together by convention, not by anything either side
@@ -179,18 +194,23 @@ var _ = Describe("GPURecoveryPlan Controller: reflash Jobs", func() {
 			Expect(mountedAt(copyC, reflashStagingDir)).NotTo(BeEmpty())
 			Expect(mountedAt(flashC, reflashStagingDir)).To(Equal(mountedAt(copyC, reflashStagingDir)))
 
-			Expect(buildFDOFlashCommand(reflashBDF, reflashFile)).To(
+			Expect(buildFlashCommand(reflashBDF, reflashFile, intelv1a1.FirmwareTypeFDO)).To(
 				ContainSubstring(reflashStagingDir + "/" + reflashFile))
 			Expect(firmwareImagePath(reflashFile)).To(Equal(firmwareImageDir + "/" + reflashFile))
 		})
 
-		// -y because there is no terminal to answer the prompt on, and --force because the card is in
-		// survivability mode: xpu-smi otherwise declines to write an image it judges no newer than
-		// what is on the device, and what is on the device is exactly what has to go.
-		It("should force an unattended FDO flash", func() {
-			Expect(buildFDOFlashCommand("0000:02:00.0", "fw.bin")).To(
-				Equal("xpu-smi --timeout=0 updatefw -d 0000:02:00.0 -t FDO -f /update/fw.bin -y --force"))
-		})
+		// -y because there is no terminal to answer the prompt on.
+		DescribeTable("should build an unattended flash of the configured firmware type",
+			func(fwType intelv1a1.FirmwareType, want string) {
+				Expect(buildFlashCommand("0000:02:00.0", "fw.bin", fwType)).To(Equal(want))
+			},
+			Entry("FDO", intelv1a1.FirmwareTypeFDO,
+				"xpu-smi --timeout=0 updatefw -d 0000:02:00.0 -t FDO -f /update/fw.bin -y"),
+			Entry("unset defaults to FDO", intelv1a1.FirmwareType(""),
+				"xpu-smi --timeout=0 updatefw -d 0000:02:00.0 -t FDO -f /update/fw.bin -y"),
+			Entry("COMPOSITE", intelv1a1.FirmwareTypeComposite,
+				"xpu-smi --timeout=0 updatefw -d 0000:02:00.0 -t COMPOSITE -f /update/fw.bin --fdo -y"),
+		)
 
 		DescribeTable("should park in missing-firmware rather than build an unusable Job",
 			func(planName, evtID string, fw *intelv1a1.FirmwareSpec, wantMsg string) {

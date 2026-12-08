@@ -457,6 +457,28 @@ var _ = Describe("GPURecoveryPlan Webhook", func() {
 				Expect(err.Error()).To(ContainSubstring("volumeSource"))
 			})
 
+			DescribeTable("should accept a known firmware type",
+				func(t FirmwareType) {
+					fw := validFW()
+					fw.Type = t
+					obj.Spec.Firmware = fw
+					_, err := validator.ValidateCreate(ctx, obj)
+					Expect(err).NotTo(HaveOccurred())
+				},
+				Entry("unset", FirmwareType("")),
+				Entry("FDO", FirmwareTypeFDO),
+				Entry("COMPOSITE", FirmwareTypeComposite),
+			)
+
+			It("should reject an unknown firmware type", func() {
+				fw := validFW()
+				fw.Type = "GFX"
+				obj.Spec.Firmware = fw
+				_, err := validator.ValidateCreate(ctx, obj)
+				Expect(err).To(HaveOccurred())
+				Expect(err.Error()).To(ContainSubstring("spec.firmware.type"))
+			})
+
 			It("should reject an empty file", func() {
 				fw := validFW()
 				fw.File = ""
