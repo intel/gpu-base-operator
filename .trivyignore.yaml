@@ -93,11 +93,12 @@ misconfigurations:
       - xpum/xpum-reset-job.yaml
 
   - id: AVD-KSV-0121
-    statement: "/sys is required for DRA"
+    statement: "/sys is required for DRA, DP and XPU-SMI"
     paths:
       - dra/daemonset.yaml
       - xpum/xpum-fwupdate-job.yaml
       - xpum/xpum-reset-job.yaml
+      - dp/dp.yaml
 
   - id: AVD-DS-0002
     statement: ""
