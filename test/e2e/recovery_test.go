@@ -391,6 +391,36 @@ var _ = Describe("GPU recovery", Ordered, Label("recovery"), func() {
 			NotTo(HaveOccurred(), "the GPU has no DRM node")
 	})
 
+	It("reflashes a GPU in survivability mode with a composite image", Label("long", "survivability"), func() {
+		plan := t.newRecoveryPlan("recovery-survivability-composite")
+		plan.Spec.Firmware = t.firmware("composite.bin")
+		plan.Spec.Firmware.Type = api.FirmwareTypeComposite
+		Expect(applyRecoveryPlan(plan)).To(Succeed())
+
+		t.enterSurvivability(t.fault)
+
+		evt := waitForEventState(plan.Name, t.fault.bdf, api.RecoveryEventStateWaitingApproval)
+		Expect(evt.RecoveryType.Type).To(Equal(api.RecoveryTypeReflash))
+
+		approve(plan.Name, api.RecoveryApproval{EventID: evt.ID})
+
+		tr := followEvents(plan.Name, t.node(), t.fault.bdf)[t.fault.bdf]
+		expectRecovered(t, t.fault, plan.Name, tr)
+
+		job := tr.jobs[tr.lastJob()]
+		Expect(job).NotTo(BeNil(), "Job %s was gone before it could be read", tr.lastJob())
+		Expect(job.Spec.Template.Spec.Containers[0].Args).To(ConsistOf(
+			ContainSubstring("updatefw -d %s -t COMPOSITE -f /update/composite.bin --fdo", t.fault.bdf)))
+
+		Expect(tr.logs(tr.lastJob())).To(SatisfyAll(
+			ContainSubstring("simulating COMPOSITE reflash of %s", t.fault.bdf),
+			ContainSubstring(mockReflashDone),
+			ContainSubstring("cleared survivability mode")))
+
+		Expect(t.fault.inSurvivability()).To(BeFalse())
+		Expect(t.fault.configfsSurvivabilityMode()).To(Equal("0"), "the reflash did not clear configfs survivability_mode")
+	})
+
 	It("holds an approved event while its xpu-smi image cannot be pulled, touching nothing", Label("wedged"), func() {
 		plan := t.newRecoveryPlan("recovery-bad-image")
 		plan.Spec.XpuSmi.Image = t.badImage

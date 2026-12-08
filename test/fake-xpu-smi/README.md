@@ -38,8 +38,8 @@ option and ignores its value.
 
 ## Firmware update behavior
 
-`updatefw` with any type other than `FDO` is a `GPUFirmwareUpdate` flash and
-touches no device:
+`updatefw` with any type other than `FDO`, or `COMPOSITE` with `--fdo`, is a
+`GPUFirmwareUpdate` flash and touches no device:
 
 1. Check that `-t` is a known type, `-d` is given (except for `AMC`) and the `-f`
    file is readable — the file is the one the Job's `fw-copy` initContainer staged.
@@ -55,20 +55,21 @@ flashed, but cannot set anything on the updater container.
 Every recovery path rebinds the target device:
 
 1. Write BDF to `/sys/bus/pci/drivers/<driver>/unbind`
-2. Wait (7s for reset flows; `updatefw -t FDO` first sleeps 30s, then rebinds)
+2. Wait (7s for reset flows; a reflash first sleeps 30s, then rebinds)
 3. Write BDF to `/sys/bus/pci/drivers/<driver>/bind`
 
 The reset paths (`config --reset`, `config --coldreset`, `amc --gpuReset`) do only
 that. `amc --gpureset` and `config --force-reset-gpus`, the spellings the recovery
 Job uses, are accepted too.
 
-A reflash fails the same way: if the FDO file contains `FAKE_XPU_SMI_FAIL`,
-`updatefw -t FDO` exits 1 after its sleep and **before** the unbind. The device is
+A reflash is `updatefw -t FDO` or `updatefw -t COMPOSITE --fdo`; `--fdo` with any
+other type is rejected. It fails the same way: if the file contains `FAKE_XPU_SMI_FAIL`,
+the reflash exits 1 after its sleep and **before** the unbind. The device is
 left bound and still in survivability mode, as a real failed flash would leave it.
 
 ### Reflash: clearing survivability mode
 
-`updatefw -t FDO` additionally clears xe's survivability mode, between the unbind and the
+A reflash additionally clears xe's survivability mode, between the unbind and the
 bind:
 
 1. `mkdir <sysfs-root>/kernel/config/xe/<BDF>`
