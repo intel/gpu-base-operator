@@ -47,7 +47,7 @@ list as an audit trail.`,
 			return err
 		}
 
-		approvals := nestedSlice(plan.Object, "spec", "approvals")
+		approvals := nestedSlice(plan.Object, specKey, approvalsKey)
 		if len(approvals) == 0 {
 			fmt.Println("No approvals.")
 			return nil
@@ -63,15 +63,15 @@ list as an audit trail.`,
 				continue
 			}
 
-			id := nestedString(ap, "id")
+			id := nestedString(ap, idKey)
 			kind, target, persistent := approvalSummary(ap)
-			consumed, _ := ap["consumed"].(bool)
+			consumed, _ := ap[consumedKey].(bool)
 
 			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%v\t%v\t%s\n", //nolint:errcheck
 				id, kind, target,
-				orDash(nestedString(ap, "override", "recoveryType")),
+				orDash(nestedString(ap, overrideKey, recoveryTypeKey)),
 				persistent, consumed,
-				orDash(nestedString(ap, "comment")))
+				orDash(nestedString(ap, commentKey)))
 		}
 
 		return w.Flush()
@@ -79,24 +79,24 @@ list as an audit trail.`,
 }
 
 func approvalSummary(ap map[string]interface{}) (kind, target string, persistent bool) {
-	persistent, _ = ap["persistent"].(bool)
+	persistent, _ = ap[persistentKey].(bool)
 
-	if eventID, _ := ap["eventId"].(string); eventID != "" {
+	if eventID, _ := ap[eventIdKey].(string); eventID != "" {
 		return "singular", eventID, persistent
 	}
 
-	sel, ok := ap["selector"].(map[string]interface{})
+	sel, ok := ap[selectorKey].(map[string]interface{})
 	if !ok {
 		return "unknown", dash, persistent
 	}
 
 	var parts []string
 
-	if rt, _ := sel["recoveryType"].(string); rt != "" {
+	if rt, _ := sel[recoveryTypeKey].(string); rt != "" {
 		parts = append(parts, "type="+rt)
 	}
 
-	if node, _ := sel["nodeName"].(string); node != "" {
+	if node, _ := sel[nodeNameKey].(string); node != "" {
 		parts = append(parts, "node="+node)
 	}
 
@@ -105,16 +105,16 @@ func approvalSummary(ap map[string]interface{}) (kind, target string, persistent
 	}
 
 	if len(parts) == 0 {
-		return "selector", "(any)", persistent
+		return selectorKey, "(any)", persistent
 	}
 
-	return "selector", strings.Join(parts, " "), persistent
+	return selectorKey, strings.Join(parts, " "), persistent
 }
 
 // selectorLabels renders selector.nodeSelector as "k=v,k=v", sorted so the output is stable
 // across invocations (map iteration order is not).
 func selectorLabels(sel map[string]interface{}) string {
-	raw, ok := sel["nodeSelector"].(map[string]interface{})
+	raw, ok := sel[nodeSelectorKey].(map[string]interface{})
 	if !ok || len(raw) == 0 {
 		return ""
 	}

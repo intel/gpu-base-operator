@@ -87,7 +87,7 @@ as a substring.`,
 // and only the last tail entries. A tail of 0 means all of them. Filtering happens before the
 // tail, so --tail counts the lines actually printed.
 func planMessages(plan map[string]interface{}, eventID string, tail int) []string {
-	raw := nestedSlice(plan, "status", "messages")
+	raw := nestedSlice(plan, statusKey, messagesKey)
 	out := make([]string, 0, len(raw))
 
 	for _, item := range raw {

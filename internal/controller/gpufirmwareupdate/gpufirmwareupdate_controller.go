@@ -563,7 +563,10 @@ func (r *GPUFirmwareUpdateReconciler) createUpdateJobObjForNode(nodeName string,
 
 	job.Spec.Template.Spec.InitContainers[0].Image = fu.Spec.Content.ContainerImage
 
-	updateCommands := []string{fmt.Sprintf("echo \"Starting firmware update process on node %s\"", nodeName)}
+	// Preallocate with estimated size based on number of firmware files.
+	updateCommands := make([]string, 0, len(fu.Spec.Content.Files)*2+2)
+
+	updateCommands = append(updateCommands, fmt.Sprintf("echo \"Starting firmware update process on node %s\"", nodeName))
 
 	for _, fw := range fu.Spec.Content.Files {
 		fwfile := fmt.Sprintf("/update/%s", fw.FileName)

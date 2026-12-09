@@ -95,11 +95,11 @@ A group approval cannot restart a failed event; that needs
 		}
 
 		selector := map[string]interface{}{
-			"recoveryType": recoveryType,
+			recoveryTypeKey: recoveryType,
 		}
 
 		if confirmNodeName != "" {
-			selector["nodeName"] = confirmNodeName
+			selector[nodeNameKey] = confirmNodeName
 		}
 
 		if len(confirmNodeSelector) > 0 {
@@ -108,25 +108,25 @@ A group approval cannot restart a failed event; that needs
 				labels[k] = v
 			}
 
-			selector["nodeSelector"] = labels
+			selector[nodeSelectorKey] = labels
 		}
 
 		approval := map[string]interface{}{
-			"selector": selector,
+			selectorKey: selector,
 		}
 
 		if confirmPersistent {
-			approval["persistent"] = true
+			approval[persistentKey] = true
 		}
 
 		if confirmOverride != "" {
-			approval["override"] = map[string]interface{}{
-				"recoveryType": confirmOverride,
+			approval[overrideKey] = map[string]interface{}{
+				recoveryTypeKey: confirmOverride,
 			}
 		}
 
 		if confirmComment != "" {
-			approval["comment"] = confirmComment
+			approval[commentKey] = confirmComment
 		}
 
 		if err := addApproval(cl, planName, approval); err != nil {
@@ -155,7 +155,7 @@ func scopeSuffix() string {
 		return " on node " + confirmNodeName
 	case len(confirmNodeSelector) > 0:
 		return " on nodes matching " + selectorLabels(map[string]interface{}{
-			"nodeSelector": toUnstructuredMap(confirmNodeSelector),
+			nodeSelectorKey: toUnstructuredMap(confirmNodeSelector),
 		})
 	default:
 		return ""

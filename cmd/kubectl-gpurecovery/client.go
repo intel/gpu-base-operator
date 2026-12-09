@@ -46,10 +46,10 @@ func addApproval(cl dynamic.Interface, planName string, approval map[string]inte
 			return err
 		}
 
-		approvals := nestedSlice(plan.Object, "spec", "approvals")
+		approvals := nestedSlice(plan.Object, specKey, approvalsKey)
 		approvals = append(approvals, approval)
 
-		if err := unstructured.SetNestedSlice(plan.Object, approvals, "spec", "approvals"); err != nil {
+		if err := unstructured.SetNestedSlice(plan.Object, approvals, specKey, approvalsKey); err != nil {
 			return fmt.Errorf("setting approvals: %w", err)
 		}
 
@@ -69,7 +69,7 @@ func removeApprovalByID(cl dynamic.Interface, planName, approvalID string) error
 			return err
 		}
 
-		approvals := nestedSlice(plan.Object, "spec", "approvals")
+		approvals := nestedSlice(plan.Object, specKey, approvalsKey)
 
 		kept := make([]interface{}, 0, len(approvals))
 		found := false
@@ -81,7 +81,7 @@ func removeApprovalByID(cl dynamic.Interface, planName, approvalID string) error
 				continue
 			}
 
-			if id, _ := ap["id"].(string); id == approvalID {
+			if id, _ := ap[idKey].(string); id == approvalID {
 				found = true
 				continue
 			}
@@ -93,7 +93,7 @@ func removeApprovalByID(cl dynamic.Interface, planName, approvalID string) error
 			return fmt.Errorf("approval %q not found in plan %q", approvalID, planName)
 		}
 
-		if err := unstructured.SetNestedSlice(plan.Object, kept, "spec", "approvals"); err != nil {
+		if err := unstructured.SetNestedSlice(plan.Object, kept, specKey, approvalsKey); err != nil {
 			return fmt.Errorf("setting approvals: %w", err)
 		}
 

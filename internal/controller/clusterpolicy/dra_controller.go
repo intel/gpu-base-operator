@@ -60,7 +60,7 @@ const (
 )
 
 func (r *DRAReconciler) createDependencyComponentsIfMissing(ctx context.Context, cp *v1alpha.ClusterPolicy) error {
-	objects := []client.Object{}
+	objects := make([]client.Object, 0, 7)
 
 	objName := fmt.Sprintf("%s-gpu-dra", cp.Name)
 

@@ -70,6 +70,8 @@ const (
 	kueueLocalQueueKind     = "LocalQueue"
 	kueueFlavorName         = gpuResourceName + "-kueue-flavor"
 	kueueAppLabel           = gpuResourceName + "-kueue-queue"
+
+	appKey = "app"
 )
 
 // +kubebuilder:rbac:groups="kueue.x-k8s.io",resources=clusterqueues,verbs=watch;list;create;get;delete;update;patch;deletecollection
@@ -80,8 +82,8 @@ func createNfdRule(cp *v1alpha.ClusterPolicy, namespace string) *nfdcrd.NodeFeat
 	nfr := deployments.NFDNodeFeatureRulesGpu()
 
 	nfr.Labels = map[string]string{
-		"app":   "nfd-gpu",
-		"owner": cp.Name,
+		appKey:   "nfd-gpu",
+		ownerKey: cp.Name,
 	}
 
 	if len(namespace) > 0 {
@@ -105,8 +107,8 @@ func (r *MiscReconciler) reconcilePrometheusComponents(ctx context.Context, cp *
 	klog.Info("Reconciling Prometheus integration")
 
 	matchLabels := map[string]string{
-		"app":   "intel-xpumanager",
-		"owner": cp.Name,
+		appKey:   "intel-xpumanager",
+		ownerKey: cp.Name,
 	}
 
 	monitors := &prometheusv1.ServiceMonitorList{}
@@ -128,7 +130,7 @@ func (r *MiscReconciler) reconcilePrometheusComponents(ctx context.Context, cp *
 	monitorAndProm := cp.Spec.ResourceMonitoring && cp.Spec.PrometheusIntegration
 
 	if (len(monitors.Items) == 0 || len(services.Items) == 0) && monitorAndProm {
-		objs := []client.Object{}
+		objs := make([]client.Object, 0, 2)
 
 		sm := deployments.PrometheusServiceMonitor()
 		sm.Namespace = r.Opts.Namespace
@@ -182,8 +184,8 @@ func (r *MiscReconciler) removePrometheusComponents(ctx context.Context, cRName 
 	}
 
 	matchLabels := map[string]string{
-		"app":   "intel-xpumanager",
-		"owner": cRName,
+		appKey:   "intel-xpumanager",
+		ownerKey: cRName,
 	}
 
 	sm := deployments.PrometheusServiceMonitor()
@@ -342,8 +344,8 @@ func (r *MiscReconciler) removeNfdRules(ctx context.Context, crName string) erro
 	}
 
 	matchLabels := map[string]string{
-		"app":   "nfd-gpu",
-		"owner": crName,
+		appKey:   "nfd-gpu",
+		ownerKey: crName,
 	}
 
 	nfr := deployments.NFDNodeFeatureRulesGpu()
@@ -426,8 +428,8 @@ func (r *MiscReconciler) divideResources(clusterResources clusterResourceMap, nu
 
 func (r *MiscReconciler) createResourceFlavor(owner string) *kueuev1beta2.ResourceFlavor {
 	labels := map[string]string{
-		"app":   kueueAppLabel,
-		"owner": owner,
+		appKey:   kueueAppLabel,
+		ownerKey: owner,
 	}
 
 	return &kueuev1beta2.ResourceFlavor{
@@ -469,9 +471,9 @@ func (r *MiscReconciler) modifyResourceFlavor(ctx context.Context, owner string)
 		if currentResourceFlavor.Labels == nil {
 			currentResourceFlavor.Labels = map[string]string{}
 		}
-		if currentResourceFlavor.Labels["app"] != kueueAppLabel || currentResourceFlavor.Labels["owner"] != owner {
-			currentResourceFlavor.Labels["app"] = kueueAppLabel
-			currentResourceFlavor.Labels["owner"] = owner
+		if currentResourceFlavor.Labels[appKey] != kueueAppLabel || currentResourceFlavor.Labels[ownerKey] != owner {
+			currentResourceFlavor.Labels[appKey] = kueueAppLabel
+			currentResourceFlavor.Labels[ownerKey] = owner
 			if err := r.Update(ctx, currentResourceFlavor); err != nil {
 				return fmt.Errorf("unable to update labels for Kueue ResourceFlavor '%s': %v", kueueFlavorName, err)
 			}
@@ -565,8 +567,8 @@ func (r *MiscReconciler) getDraResources(ctx context.Context, clusterNodes clust
 
 func (r *MiscReconciler) createLocalQueue(owner, clusterQueueName string, localQueueSpec *v1alpha.LocalQueueSpec) *kueuev1beta2.LocalQueue {
 	labels := map[string]string{
-		"app":   kueueAppLabel,
-		"owner": owner,
+		appKey:   kueueAppLabel,
+		ownerKey: owner,
 	}
 
 	localQueue := kueuev1beta2.LocalQueue{
@@ -648,12 +650,12 @@ func (r *MiscReconciler) modifyLocalQueues(ctx context.Context, owner string, cl
 }
 
 func (r *MiscReconciler) createClusterQueue(owner string, resources clusterResourceMap, clusterQueueSpec *v1alpha.ClusterQueueSpec) *kueuev1beta2.ClusterQueue {
-	coveredResources := []core.ResourceName{}
-	resourceQuotas := []kueuev1beta2.ResourceQuota{}
+	coveredResources := make([]core.ResourceName, 0, len(resources))
+	resourceQuotas := make([]kueuev1beta2.ResourceQuota, 0, len(resources))
 
 	labels := map[string]string{
-		"app":   kueueAppLabel,
-		"owner": owner,
+		appKey:   kueueAppLabel,
+		ownerKey: owner,
 	}
 
 	for name, res := range resources {
@@ -786,8 +788,8 @@ func (r *MiscReconciler) cleanupStaleKueueQueues(ctx context.Context, owner stri
 	klog.V(4).Infof("Cleaning up stale Kueue ClusterQueues and LocalQueues for %s", owner)
 
 	matchLabels := map[string]string{
-		"app":   kueueAppLabel,
-		"owner": owner,
+		appKey:   kueueAppLabel,
+		ownerKey: owner,
 	}
 
 	expectedClusterQueues := map[string]struct{}{}
@@ -853,8 +855,8 @@ func (r *MiscReconciler) removeKueueObjects(ctx context.Context, crName string) 
 	}
 
 	matchLabels := map[string]string{
-		"app":   kueueAppLabel,
-		"owner": crName,
+		appKey:   kueueAppLabel,
+		ownerKey: crName,
 	}
 
 	if err := r.DeleteAllOf(ctx, &kueuev1beta2.ResourceFlavor{}, client.MatchingLabels(matchLabels)); err != nil {

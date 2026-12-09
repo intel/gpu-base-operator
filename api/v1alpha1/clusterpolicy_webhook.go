@@ -153,6 +153,7 @@ var _ admission.Validator[*ClusterPolicy] = &ClusterPolicyCustomValidator{}
 var pciIDRegexp = regexp.MustCompile(`^0x[0-9a-f]{4}$`)
 
 func validateClusterPolicySpec(spec *ClusterPolicySpec) (admission.Warnings, error) {
+	// nolint:prealloc
 	var errs []error
 	var warnings admission.Warnings
 

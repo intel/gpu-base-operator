@@ -62,17 +62,17 @@ original suggestion in status.events[].recoveryType.suggestedType.`,
 		}
 
 		approval := map[string]interface{}{
-			"eventId": eventID,
+			eventIdKey: eventID,
 		}
 
 		if approveOverride != "" {
-			approval["override"] = map[string]interface{}{
-				"recoveryType": approveOverride,
+			approval[overrideKey] = map[string]interface{}{
+				recoveryTypeKey: approveOverride,
 			}
 		}
 
 		if approveComment != "" {
-			approval["comment"] = approveComment
+			approval[commentKey] = approveComment
 		}
 
 		if err := addApproval(cl, planName, approval); err != nil {
