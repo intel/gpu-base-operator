@@ -212,7 +212,8 @@ type XpuManagerSpec struct {
 
 	// InfoLogs enables collection of the GPU info logs, i.e. the CPER records the GPU driver
 	// exposes via the kernel tracing filesystem. The host tracefs is mounted writable into the
-	// XPU Manager container. Requires kernel and xe KMD support, hence disabled by default.
+	// XPU Manager container, which then runs AppArmor unconfined and as SELinux type spc_t, as
+	// the defaults deny tracefs writes. Requires kernel and xe KMD support, hence disabled by default.
 	// With ConfigMapOverride set, only the mount is managed; the override has to enable
 	// info_logs in the intel_xpu receiver itself.
 	// +kubebuilder:default:=false

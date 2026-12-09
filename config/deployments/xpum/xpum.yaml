@@ -40,9 +40,6 @@ spec:
           # - https://kubernetes.io/blog/2021/11/09/non-root-containers-and-devices/
           # Required also for all other metrics than frequency, memory usage, power
           runAsUser: 0
-          # infologs/cper is blocked by AppArmor, so we need to set it to Unconfined
-          appArmorProfile:
-            type: Unconfined
           capabilities:
             drop:
               - ALL
@@ -50,6 +47,8 @@ spec:
               # required for engine utilization. The operator replaces this with
               # spec.xpu.securityContext.baseCapability (PERFMON or SYS_ADMIN).
               - PERFMON
+              # required for the RAS error events (via DRM netlink)
+              - NET_ADMIN
         ports:
         - name: http
           containerPort: 8080
