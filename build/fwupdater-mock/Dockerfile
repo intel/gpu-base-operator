@@ -10,7 +10,7 @@
 #   spec:
 #     updaterImage: ghcr.io/intel/gpu-fwupdater-mock:devel
 
-FROM golang:1.26 AS builder
+FROM golang:1.27 AS builder
 
 WORKDIR /workspace
 
