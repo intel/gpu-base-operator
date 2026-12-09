@@ -148,19 +148,19 @@ func completeEventIDsInPlan(planName, toComplete string, states map[string]bool)
 
 	var ids []string
 
-	for _, raw := range nestedSlice(plan.Object, "status", "events") {
+	for _, raw := range nestedSlice(plan.Object, statusKey, eventsKey) {
 		ev, ok := raw.(map[string]interface{})
 		if !ok {
 			continue
 		}
 
 		if states != nil {
-			if state, _ := ev["state"].(string); !states[state] {
+			if state, _ := ev[stateKey].(string); !states[state] {
 				continue
 			}
 		}
 
-		if id, _ := ev["id"].(string); strings.HasPrefix(id, toComplete) {
+		if id, _ := ev[idKey].(string); strings.HasPrefix(id, toComplete) {
 			ids = append(ids, id)
 		}
 	}
@@ -189,7 +189,7 @@ func completeApprovalIDs(cmd *cobra.Command, args []string, toComplete string) (
 		return nil, cobra.ShellCompDirectiveError
 	}
 
-	approvals := nestedSlice(plan.Object, "spec", "approvals")
+	approvals := nestedSlice(plan.Object, specKey, approvalsKey)
 	var ids []string
 
 	for _, raw := range approvals {
@@ -198,7 +198,7 @@ func completeApprovalIDs(cmd *cobra.Command, args []string, toComplete string) (
 			continue
 		}
 
-		if id, _ := ap["id"].(string); strings.HasPrefix(id, toComplete) {
+		if id, _ := ap[idKey].(string); strings.HasPrefix(id, toComplete) {
 			ids = append(ids, id)
 		}
 	}

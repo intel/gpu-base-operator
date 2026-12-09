@@ -58,14 +58,14 @@ nothing to do. WAITING counts the events that an approval would start.`,
 		for i := range list.Items {
 			item := &list.Items[i]
 
-			events := nestedSlice(item.Object, "status", "events")
-			approvals := nestedSlice(item.Object, "spec", "approvals")
+			events := nestedSlice(item.Object, statusKey, eventsKey)
+			approvals := nestedSlice(item.Object, specKey, approvalsKey)
 
 			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%d\t%d\t%d\t%s\n", //nolint:errcheck
 				item.GetName(),
-				orDash(nestedString(item.Object, "spec", "deviceId")),
-				orDash(nestedString(item.Object, "spec", "defaultResetType")),
-				orDash(nestedString(item.Object, "status", "state")),
+				orDash(nestedString(item.Object, specKey, deviceIdKey)),
+				orDash(nestedString(item.Object, specKey, defaultResetTypeKey)),
+				orDash(nestedString(item.Object, statusKey, stateKey)),
 				len(events),
 				countWaitingEvents(events),
 				len(approvals),
@@ -87,7 +87,7 @@ func countWaitingEvents(events []interface{}) int {
 			continue
 		}
 
-		if state, _ := ev["state"].(string); approvableEventStates[state] {
+		if state, _ := ev[stateKey].(string); approvableEventStates[state] {
 			n++
 		}
 	}

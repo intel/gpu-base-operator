@@ -61,7 +61,7 @@ func logLevelForDp(spec *v1alpha.ClusterPolicy) int32 {
 }
 
 func hexArgStr(s []string) string {
-	a := []string{}
+	a := make([]string, 0, len(s))
 	for _, str := range s {
 		if !strings.HasPrefix(str, "0x") {
 			str = "0x" + str

@@ -33,25 +33,25 @@ func TestRecoveryTypeSummary(t *testing.T) {
 	}{
 		{
 			name: "reset",
-			ev:   map[string]interface{}{"recoveryType": map[string]interface{}{"type": "slot"}},
+			ev:   map[string]interface{}{recoveryTypeKey: map[string]interface{}{typeKey: "slot"}},
 			want: "slot",
 		},
 		{
 			name: "reflash",
-			ev:   map[string]interface{}{"recoveryType": map[string]interface{}{"type": "reflash"}},
+			ev:   map[string]interface{}{recoveryTypeKey: map[string]interface{}{typeKey: "reflash"}},
 			want: "reflash",
 		},
 		{
 			name: "overridden reports the operator's original suggestion",
-			ev: map[string]interface{}{"recoveryType": map[string]interface{}{
-				"type": "sbr", "suggestedType": "slot",
+			ev: map[string]interface{}{recoveryTypeKey: map[string]interface{}{
+				typeKey: "sbr", suggestedTypeKey: "slot",
 			}},
 			want: "sbr (was slot)",
 		},
 		{
 			name: "suggestedType equal to type is not an override",
-			ev: map[string]interface{}{"recoveryType": map[string]interface{}{
-				"type": "amc", "suggestedType": "amc",
+			ev: map[string]interface{}{recoveryTypeKey: map[string]interface{}{
+				typeKey: "amc", suggestedTypeKey: "amc",
 			}},
 			want: "amc",
 		},
@@ -82,21 +82,21 @@ func TestAttemptCount(t *testing.T) {
 		},
 		{
 			name: "first attempt in flight is counted before it concludes",
-			ev:   map[string]interface{}{"jobName": "recovery-evt-a-0"},
+			ev:   map[string]interface{}{jobNameKey: "recovery-evt-a-0"},
 			want: 1,
 		},
 		{
 			// The operator clears jobName as it appends to pastJobs, so a concluded attempt is
 			// counted once, not twice.
 			name: "concluded attempt",
-			ev:   map[string]interface{}{"pastJobs": []interface{}{"recovery-evt-a-0"}},
+			ev:   map[string]interface{}{pastJobsKey: []interface{}{"recovery-evt-a-0"}},
 			want: 1,
 		},
 		{
 			name: "re-approved event running its second attempt",
 			ev: map[string]interface{}{
-				"pastJobs": []interface{}{"recovery-evt-a-0"},
-				"jobName":  "recovery-evt-a-1",
+				pastJobsKey: []interface{}{"recovery-evt-a-0"},
+				jobNameKey:  "recovery-evt-a-1",
 			},
 			want: 2,
 		},
@@ -111,8 +111,8 @@ func TestAttemptCount(t *testing.T) {
 
 func TestBlockers(t *testing.T) {
 	ev := map[string]interface{}{
-		"podsBlockingDrain":   []interface{}{"default/trainer-0"},
-		"claimsBlockingReset": []interface{}{"default/claim-a", "default/claim-b"},
+		podsBlockingDrainKey:   []interface{}{"default/trainer-0"},
+		claimsBlockingResetKey: []interface{}{"default/claim-a", "default/claim-b"},
 	}
 
 	want := "default/trainer-0,default/claim-a,default/claim-b"
@@ -135,18 +135,18 @@ func TestApprovalSummary(t *testing.T) {
 	}{
 		{
 			name:       "event approval",
-			ap:         map[string]interface{}{"eventId": "evt-node03-slot-02-00-0"},
+			ap:         map[string]interface{}{eventIdKey: "evt-node03-slot-02-00-0"},
 			wantKind:   "singular",
 			wantTarget: "evt-node03-slot-02-00-0",
 		},
 		{
 			name: "selector with every field",
 			ap: map[string]interface{}{
-				"persistent": true,
-				"selector": map[string]interface{}{
-					"recoveryType": "slot",
-					"nodeName":     "node07",
-					"nodeSelector": map[string]interface{}{"rack": "a7", "zone": "b"},
+				persistentKey: true,
+				selectorKey: map[string]interface{}{
+					recoveryTypeKey: "slot",
+					nodeNameKey:     "node07",
+					nodeSelectorKey: map[string]interface{}{"rack": "a7", "zone": "b"},
 				},
 			},
 			wantKind:       "selector",
@@ -155,7 +155,7 @@ func TestApprovalSummary(t *testing.T) {
 		},
 		{
 			name:       "empty selector matches anything",
-			ap:         map[string]interface{}{"selector": map[string]interface{}{}},
+			ap:         map[string]interface{}{selectorKey: map[string]interface{}{}},
 			wantKind:   "selector",
 			wantTarget: "(any)",
 		},
@@ -172,13 +172,13 @@ func TestApprovalSummary(t *testing.T) {
 
 func TestCountWaitingEvents(t *testing.T) {
 	events := []interface{}{
-		map[string]interface{}{"state": "waiting-approval"},
-		map[string]interface{}{"state": "missing-firmware"},
-		map[string]interface{}{"state": "failed"},
-		map[string]interface{}{"state": "blocked"},
-		map[string]interface{}{"state": "draining"},
-		map[string]interface{}{"state": "in-progress"},
-		map[string]interface{}{"state": "succeeded"},
+		map[string]interface{}{stateKey: "waiting-approval"},
+		map[string]interface{}{stateKey: "missing-firmware"},
+		map[string]interface{}{stateKey: "failed"},
+		map[string]interface{}{stateKey: "blocked"},
+		map[string]interface{}{stateKey: "draining"},
+		map[string]interface{}{stateKey: "in-progress"},
+		map[string]interface{}{stateKey: "succeeded"},
 	}
 
 	if got := countWaitingEvents(events); got != 3 {
@@ -188,8 +188,8 @@ func TestCountWaitingEvents(t *testing.T) {
 
 func TestPlanMessages(t *testing.T) {
 	plan := map[string]interface{}{
-		"status": map[string]interface{}{
-			"messages": []interface{}{
+		statusKey: map[string]interface{}{
+			messagesKey: []interface{}{
 				"Event evt-node03-slot-02-00-0 detected",
 				"Event evt-node07-amc-04-00-0 detected",
 				"Event evt-node03-slot-02-00-0: reset type overridden from slot to sbr via approval app-a4af",
@@ -265,10 +265,10 @@ func TestParseOutputFormat(t *testing.T) {
 func TestPrintYAML(t *testing.T) {
 	events := []interface{}{
 		map[string]interface{}{
-			"id":           "evt-node03-slot-02-00-0",
-			"state":        "waiting-approval",
-			"pastJobs":     []interface{}{"recovery-evt-node03-slot-02-00-0-0"},
-			"recoveryType": map[string]interface{}{"type": "slot"},
+			idKey:           "evt-node03-slot-02-00-0",
+			stateKey:        "waiting-approval",
+			pastJobsKey:     []interface{}{"recovery-evt-node03-slot-02-00-0-0"},
+			recoveryTypeKey: map[string]interface{}{typeKey: "slot"},
 		},
 	}
 

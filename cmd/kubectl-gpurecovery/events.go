@@ -78,7 +78,7 @@ reserving the GPU), and does not truncate MESSAGE.
 			return err
 		}
 
-		events := nestedSlice(plan.Object, "status", "events")
+		events := nestedSlice(plan.Object, statusKey, eventsKey)
 
 		// A machine-readable format reports "no events" as an empty list, not as prose on
 		// stdout, so that piping it into a parser works on an idle plan too.
@@ -111,9 +111,9 @@ reserving the GPU), and does not truncate MESSAGE.
 				continue
 			}
 
-			id := nestedString(ev, "id")
-			state := nestedString(ev, "state")
-			node := nestedString(ev, "nodeName")
+			id := nestedString(ev, idKey)
+			state := nestedString(ev, stateKey)
+			node := nestedString(ev, nodeNameKey)
 			bdf := nestedString(ev, "gpuBDF")
 			rt := recoveryTypeSummary(ev)
 			attempts := attemptCount(ev)
@@ -131,7 +131,7 @@ reserving the GPU), and does not truncate MESSAGE.
 			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%d\t%s\t%s\t%s\t%s\t%s\n", //nolint:errcheck
 				id, state, rt, node, bdf, attempts, updated,
 				orDash(nestedString(ev, "approvalId")),
-				orDash(nestedString(ev, "jobName")),
+				orDash(nestedString(ev, jobNameKey)),
 				joinOrDash(blockers(ev)),
 				orDash(message))
 		}
@@ -143,17 +143,17 @@ reserving the GPU), and does not truncate MESSAGE.
 // recoveryTypeSummary renders status.events[].recoveryType: the type being executed, plus the
 // operator's original suggestion in parentheses when an approval override replaced it.
 func recoveryTypeSummary(ev map[string]interface{}) string {
-	rt, ok := ev["recoveryType"].(map[string]interface{})
+	rt, ok := ev[recoveryTypeKey].(map[string]interface{})
 	if !ok {
 		return dash
 	}
 
-	t, _ := rt["type"].(string)
+	t, _ := rt[typeKey].(string)
 	if t == "" {
 		return dash
 	}
 
-	if suggested, _ := rt["suggestedType"].(string); suggested != "" && suggested != t {
+	if suggested, _ := rt[suggestedTypeKey].(string); suggested != "" && suggested != t {
 		return fmt.Sprintf("%s (was %s)", t, suggested)
 	}
 
@@ -164,9 +164,9 @@ func recoveryTypeSummary(ev map[string]interface{}) string {
 // pastJobs holds one entry per attempt that has reached a verdict, and jobName the attempt still
 // in flight, which the operator only moves into pastJobs once its Job concludes.
 func attemptCount(ev map[string]interface{}) int {
-	n := len(nestedSlice(ev, "pastJobs"))
+	n := len(nestedSlice(ev, pastJobsKey))
 
-	if nestedString(ev, "jobName") != "" {
+	if nestedString(ev, jobNameKey) != "" {
 		n++
 	}
 
@@ -178,7 +178,7 @@ func attemptCount(ev map[string]interface{}) int {
 func blockers(ev map[string]interface{}) []string {
 	var out []string
 
-	for _, field := range []string{"podsBlockingDrain", "claimsBlockingReset"} {
+	for _, field := range []string{podsBlockingDrainKey, claimsBlockingResetKey} {
 		for _, raw := range nestedSlice(ev, field) {
 			if s, ok := raw.(string); ok && s != "" {
 				out = append(out, s)
