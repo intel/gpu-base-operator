@@ -346,7 +346,9 @@ CONTROLLER_TOOLS_VERSION ?= v0.18.0
 ENVTEST_VERSION ?= $(shell go list -m -f "{{ .Version }}" sigs.k8s.io/controller-runtime | awk -F'[v.]' '{printf "release-%d.%d", $$2, $$3}')
 #ENVTEST_K8S_VERSION is the version of Kubernetes to use for setting up ENVTEST binaries (i.e. 1.31)
 ENVTEST_K8S_VERSION ?= $(shell go list -m -f "{{ .Version }}" k8s.io/api | awk -F'[v.]' '{printf "1.%d", $$3}')
-GOLANGCI_LINT_VERSION ?= v2.1.0
+GOLANGCI_LINT_VERSION ?= v2.15.0
+# golangci-lint refuses to lint code targeting a newer Go than it was built with.
+GOLANGCI_LINT_TOOLCHAIN ?= go$(shell go list -m -f "{{ .GoVersion }}")
 KIND_VERSION ?= v0.30.0
 KIND_K8S_VERSION ?= v1.35.0
 HELM_VERSION ?= v3.19.2
@@ -389,8 +391,8 @@ $(ENVTEST): $(LOCALBIN)
 
 .PHONY: golangci-lint
 golangci-lint: $(GOLANGCI_LINT) ## Download golangci-lint locally if necessary.
-$(GOLANGCI_LINT): $(LOCALBIN)
-	$(call go-install-tool,$(GOLANGCI_LINT),github.com/golangci/golangci-lint/v2/cmd/golangci-lint,$(GOLANGCI_LINT_VERSION))
+$(GOLANGCI_LINT): $(LOCALBIN) go.mod
+	$(call go-install-tool,$(GOLANGCI_LINT),github.com/golangci/golangci-lint/v2/cmd/golangci-lint,$(GOLANGCI_LINT_VERSION),$(GOLANGCI_LINT_TOOLCHAIN))
 
 .PHONY: crane
 crane: $(CRANE) ## Download crane locally if necessary.
@@ -401,16 +403,17 @@ $(CRANE): $(LOCALBIN)
 # $1 - target path with name of binary
 # $2 - package url which can be installed
 # $3 - specific version of package
+# $4 - optional Go toolchain to build with (e.g. go1.27.5), also added to the binary name
 define go-install-tool
-@[ -f "$(1)-$(3)" ] || { \
+@[ -f "$(1)-$(3)$(if $(4),-$(4))" ] || { \
 set -e; \
 package=$(2)@$(3) ;\
 echo "Downloading $${package}" ;\
 rm -f $(1) || true ;\
-GOBIN=$(LOCALBIN) go install $${package} ;\
-mv $(1) $(1)-$(3) ;\
+$(if $(4),GOTOOLCHAIN=$(4)) GOBIN=$(LOCALBIN) go install $${package} ;\
+mv $(1) $(1)-$(3)$(if $(4),-$(4)) ;\
 } ;\
-ln -sf $(1)-$(3) $(1)
+ln -sf $(1)-$(3)$(if $(4),-$(4)) $(1)
 endef
 
 .PHONY: operator-sdk
