@@ -359,26 +359,37 @@ var _ = Describe("XPU manager daemonset", func() {
 			return ds.Spec.Template.Spec.Containers[0]
 		}
 
-		It("runs xpumd AppArmor unconfined", func() {
-			ds := deployments.XpuManagerDaemonset()
-			controller.updateDaemonSetObject(ds, &v1alpha.ClusterPolicy{}, "", xpumdConfig{})
+		spcT := &core.SELinuxOptions{Type: "spc_t"}
 
+		It("runs xpumd AppArmor and SELinux unconfined only while info logs are collected", func() {
+			cp := &v1alpha.ClusterPolicy{}
+			ds := deployments.XpuManagerDaemonset()
+
+			controller.updateDaemonSetObject(ds, cp, "", xpumdConfig{})
+			Expect(xpumd(ds).SecurityContext.AppArmorProfile).To(BeNil())
+			Expect(xpumd(ds).SecurityContext.SELinuxOptions).To(BeNil())
+			Expect(xpumd(ds).SecurityContext.Capabilities.Add).To(Equal([]core.Capability{capPerfmon, netAdminCapability}))
+
+			cp.Spec.XpuManagerSpec.InfoLogs = true
+			controller.updateDaemonSetObject(ds, cp, "", xpumdConfig{})
+			controller.updateDaemonSetObject(ds, cp, "", xpumdConfig{})
 			Expect(xpumd(ds).SecurityContext.AppArmorProfile).To(Equal(&core.AppArmorProfile{Type: core.AppArmorProfileTypeUnconfined}))
-		})
-
-		It("adds NET_ADMIN only while info logs are collected", func() {
-			cp := &v1alpha.ClusterPolicy{Spec: v1alpha.ClusterPolicySpec{
-				XpuManagerSpec: v1alpha.XpuManagerSpec{InfoLogs: true},
-			}}
-			ds := deployments.XpuManagerDaemonset()
-
-			controller.updateDaemonSetObject(ds, cp, "", xpumdConfig{})
-			controller.updateDaemonSetObject(ds, cp, "", xpumdConfig{})
+			Expect(xpumd(ds).SecurityContext.SELinuxOptions).To(Equal(spcT))
 			Expect(xpumd(ds).SecurityContext.Capabilities.Add).To(Equal([]core.Capability{capPerfmon, netAdminCapability}))
 
 			cp.Spec.XpuManagerSpec.InfoLogs = false
 			controller.updateDaemonSetObject(ds, cp, "", xpumdConfig{})
-			Expect(xpumd(ds).SecurityContext.Capabilities.Add).To(Equal([]core.Capability{capPerfmon}))
+			Expect(xpumd(ds).SecurityContext.AppArmorProfile).To(BeNil())
+			Expect(xpumd(ds).SecurityContext.SELinuxOptions).To(BeNil())
+		})
+
+		It("runs xpumd as spc_t on OpenShift regardless of info logs", func() {
+			ocp := &XpuManagerReconciler{Opts: common.ControllerOpts{OpenShift: true}}
+			ds := deployments.XpuManagerDaemonset()
+
+			ocp.updateDaemonSetObject(ds, &v1alpha.ClusterPolicy{}, "", xpumdConfig{})
+			Expect(xpumd(ds).SecurityContext.SELinuxOptions).To(Equal(spcT))
+			Expect(xpumd(ds).SecurityContext.AppArmorProfile).To(BeNil())
 		})
 
 		It("defaults the base capability to PERFMON and switches to SYS_ADMIN and back", func() {
@@ -387,14 +398,13 @@ var _ = Describe("XPU manager daemonset", func() {
 			addedCaps := func() []core.Capability { return xpumd(ds).SecurityContext.Capabilities.Add }
 
 			controller.updateDaemonSetObject(ds, cp, "", xpumdConfig{})
-			Expect(addedCaps()).To(Equal([]core.Capability{capPerfmon}))
+			Expect(addedCaps()).To(Equal([]core.Capability{capPerfmon, netAdminCapability}))
 
 			cp.Spec.XpuManagerSpec.SecurityContext = &v1alpha.XpuManagerSecurityContext{}
 			controller.updateDaemonSetObject(ds, cp, "", xpumdConfig{})
-			Expect(addedCaps()).To(Equal([]core.Capability{capPerfmon}))
+			Expect(addedCaps()).To(Equal([]core.Capability{capPerfmon, netAdminCapability}))
 
 			cp.Spec.XpuManagerSpec.SecurityContext.BaseCapability = string(capSysAdmin)
-			cp.Spec.XpuManagerSpec.InfoLogs = true
 			controller.updateDaemonSetObject(ds, cp, "", xpumdConfig{})
 			controller.updateDaemonSetObject(ds, cp, "", xpumdConfig{})
 			Expect(addedCaps()).To(Equal([]core.Capability{capSysAdmin, netAdminCapability}))

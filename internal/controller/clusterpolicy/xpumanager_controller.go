@@ -235,10 +235,10 @@ func xpumdBaseCapability(cp *v1alpha.ClusterPolicy) core.Capability {
 	return capPerfmon
 }
 
-// processXpumdCapabilities sets the base capability of the xpumd container in place of
-// the alternative one, and adds NET_ADMIN, which the RAS error events need, when the
-// info logs are collected. Other added capabilities are left as they are.
-func processXpumdCapabilities(ds *apps.DaemonSet, spec *v1alpha.ClusterPolicy) {
+// processXpumdSecurityContext sets the base capability of the xpumd container in place of
+// the alternative one, followed by NET_ADMIN. The default AppArmor profile and SELinux
+// type deny tracefs writes, so collecting the info logs runs xpumd unconfined by both.
+func processXpumdSecurityContext(ds *apps.DaemonSet, spec *v1alpha.ClusterPolicy, openShift bool) {
 	base := xpumdBaseCapability(spec)
 
 	for c := range ds.Spec.Template.Spec.Containers {
@@ -261,10 +261,18 @@ func processXpumdCapabilities(ds *apps.DaemonSet, spec *v1alpha.ClusterPolicy) {
 			return c == capPerfmon || c == capSysAdmin || c == netAdminCapability
 		})
 		// First, as in the embedded manifest, so that re-applying it does not reorder the list.
-		caps.Add = slices.Insert(caps.Add, 0, base)
+		caps.Add = slices.Insert(caps.Add, 0, base, netAdminCapability)
 
+		cont.SecurityContext.AppArmorProfile = nil
 		if spec.Spec.XpuManagerSpec.InfoLogs {
-			caps.Add = append(caps.Add, netAdminCapability)
+			cont.SecurityContext.AppArmorProfile = &core.AppArmorProfile{Type: core.AppArmorProfileTypeUnconfined}
+		}
+
+		// On OpenShift, container_t also cannot write to /run/xpumd or the sysfs GPU PMU
+		// control files. spc_t is ignored on hosts without SELinux.
+		cont.SecurityContext.SELinuxOptions = nil
+		if spec.Spec.XpuManagerSpec.InfoLogs || openShift {
+			cont.SecurityContext.SELinuxOptions = &core.SELinuxOptions{Type: "spc_t"}
 		}
 	}
 }
@@ -799,7 +807,7 @@ func (r *XpuManagerReconciler) updateDaemonSetObject(ds *apps.DaemonSet, spec *v
 
 	processContainerResources(ds, spec, draClaim)
 	processXpumdConfigMapMount(ds, cfg.cmName)
-	processXpumdCapabilities(ds, spec)
+	processXpumdSecurityContext(ds, spec, r.Opts.OpenShift)
 	processXpumdReadinessProbe(ds, cfg.healthCheck)
 	processXpumdLogMounts(ds, spec)
 	processXpumdOTLP(ds, spec)
@@ -826,17 +834,6 @@ func (r *XpuManagerReconciler) updateDaemonSetObject(ds *apps.DaemonSet, spec *v
 	if r.Opts.OpenShift {
 		_, _, _, saName := common.BuildOpenShiftNames(spec.Name, xpumResourcePart)
 		cspec.ServiceAccountName = saName
-
-		if cspec.Containers[0].SecurityContext == nil {
-			cspec.Containers[0].SecurityContext = &core.SecurityContext{}
-		}
-
-		// On OpenShift, SELinux labels the container process as container_t which cannot
-		// write to host directories or sysfs GPU PMU control files. spc_t bypasses SELinux
-		// confinement so xpumd can write to /sys/.../control and /run/xpumd.
-		cspec.Containers[0].SecurityContext.SELinuxOptions = &core.SELinuxOptions{
-			Type: "spc_t",
-		}
 	}
 }
 

@@ -50,7 +50,7 @@ func buildDevicePluginSCC(name string) *unstructured.Unstructured {
 
 // buildXpuManagerSCC returns the SCC for the XPU Manager daemonset.
 // The daemonset runs as root and requires the base capability (PERFMON or SYS_ADMIN, see
-// xpumdBaseCapability), plus NET_ADMIN when the info logs are collected.
+// xpumdBaseCapability), plus NET_ADMIN for the RAS error events.
 func buildXpuManagerSCC(name string, baseCapability core.Capability) *unstructured.Unstructured {
 	return common.BuildSCC(name, map[string]interface{}{
 		"allowPrivilegedContainer": false,
@@ -60,7 +60,6 @@ func buildXpuManagerSCC(name string, baseCapability core.Capability) *unstructur
 		"allowHostPID":             false,
 		"allowHostPorts":           false,
 		"allowPrivilegeEscalation": false,
-		// NET_ADMIN is only added to the pod when the info logs are collected.
 		"allowedCapabilities":      []interface{}{string(baseCapability), string(netAdminCapability)},
 		"defaultAddCapabilities":   nil,
 		"fsGroup":                  map[string]interface{}{"type": "RunAsAny"},
