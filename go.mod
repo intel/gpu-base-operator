@@ -11,7 +11,7 @@ require (
 	github.com/onsi/gomega v1.45.0
 	github.com/prometheus-operator/prometheus-operator/pkg/apis/monitoring v0.95.2
 	github.com/spf13/cobra v1.10.2
-	k8s.io/api v0.37.3
+	k8s.io/api v0.37.4
 	k8s.io/apiextensions-apiserver v0.37.3
 	k8s.io/apimachinery v0.37.4
 	k8s.io/client-go v0.37.3
